@@ -1,0 +1,3 @@
+pm2 status
+pm2 logs fsr_server
+

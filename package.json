@@ -1,0 +1,22 @@
+{
+  "name": "fantasy-server-js",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "axios": "^1.9.0",
+    "connect-pg-simple": "^10.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-session": "^1.18.1",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.14.1",
+    "util": "^0.12.5",
+    "yahoo-fantasy": "^5.3.0",
+    "yargs": "^17.7.2"
+  }
+}

@@ -1,0 +1,6 @@
+export YAHOO_CLIENT_ID=<your-yahoo-client-id>
+export YAHOO_CLIENT_SECRET=<your-yahoo-client-secret>
+node syncYahooData.js --u <user-id> -g 'football' -t 'yahoo'  
+#node syncYahooData.js --user=<user-id> --game='football' -tenant='yahoo'
+exit
+
