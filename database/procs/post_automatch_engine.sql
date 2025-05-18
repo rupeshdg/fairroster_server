@@ -2,10 +2,10 @@ DROP FUNCTION  IF EXISTS  post_automatch_engine;
 --select post_automatch_engine('00000000-0000-0000-0000-000000000003','2025-05-17 00:01:00');
 CREATE OR REPLACE FUNCTION post_automatch_engine (
   in_user_id uuid,
+  in_game TEXT default null,
   in_order_expiry text default null,
   in_order_type TEXT default null,
-  in_order_id int default null ,
-  in_game TEXT default null   
+  in_order_id int default null 
 )
 RETURNS JSONB AS $$
 DECLARE
@@ -122,6 +122,10 @@ BEGIN
 				insert into fsr_trades ( order_id, offer_id, bid_id, is_automatch )
 				select l_orderList.order_id ,l_acceptedOffer, l_acceptedBid, true
 				RETURNING trade_id INTO l_Tradeid;
+			
+				//Switch Players team
+				//update roster
+			
 			end if;
 			
 		END LOOP;

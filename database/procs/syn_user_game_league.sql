@@ -33,7 +33,7 @@ BEGIN
 		updated_at = NOW();
 	
 	INSERT INTO fsr_league_users (league_key, tenant_id, user_id, role)
-	VALUES (in_league_key, l_tenant_id, in_user_id, league_role_enum)
+	VALUES (in_league_key, l_tenant_id, in_user_id, 'user'::league_role_enum)
 	ON CONFLICT (league_key, user_id) DO NOTHING;
 	
 	RETURN l_tenant_id;

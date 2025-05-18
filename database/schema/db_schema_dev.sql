@@ -2,7 +2,7 @@
 --CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- ENUMs
-CREATE TYPE signup_method_enum AS ENUM ('email', 'google','yahoo','espn','sleeper');
+CREATE TYPE signup_method_enum AS ENUM ('fsr','email', 'google','yahoo','espn','sleeper');
 CREATE TYPE league_status_enum AS ENUM ('active', 'inactive');
 CREATE TYPE yn_enum AS ENUM ('y', 'n');
 CREATE TYPE user_role_enum AS ENUM ('user', 'admin');
@@ -98,6 +98,8 @@ CREATE TABLE fsr_user (
 	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
+
+insert into fsr_user (tenant_id, user_name, role,signup_method) values ('00000000-0000-0000-0000-000000000001','FSR Admin','admin'::user_role_enum, 'email'::signup_method_enum);
 
 -- use proc
 -- store create user id not exis from login
@@ -298,13 +300,13 @@ CREATE TABLE fsr_market_bids (
 );
 
 -- fsr_trade
-DROP TABLE IF EXISTS fsr_trade;
-CREATE TABLE fsr_trade (
+DROP TABLE IF EXISTS fsr_trades;
+CREATE TABLE fsr_trades (
     trade_id SERIAL PRIMARY KEY,
     order_id INT not null,
 	offer_id INT not null,
     bid_id INT not null,
-    is_automatch yn_enum not null,
+    is_automatch boolean not null,
 	trade_info jsonb,
     trade_ts TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
