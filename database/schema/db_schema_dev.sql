@@ -1,0 +1,312 @@
+-- Enable UUID extension
+--CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- ENUMs
+CREATE TYPE signup_method_enum AS ENUM ('email', 'google','yahoo','espn','sleeper');
+CREATE TYPE league_status_enum AS ENUM ('active', 'inactive');
+CREATE TYPE yn_enum AS ENUM ('y', 'n');
+CREATE TYPE user_role_enum AS ENUM ('user', 'admin');
+CREATE TYPE team_status_enum AS ENUM ('onleague', 'offleague');
+CREATE TYPE player_status_enum AS ENUM ('onteam', 'freepool');
+CREATE TYPE league_role_enum AS ENUM ('user', 'manager', 'commissioner');
+
+CREATE TYPE order_status_enum AS ENUM ('open', 'closed', 'canceled', 'expired');
+CREATE TYPE orderby_type_enum AS ENUM ('owner', 'nonowner'); -- indicates who initiated trade. offer means owner offer to market. bid means someone else bid on player.
+CREATE TYPE order_type_enum AS ENUM ('pvc', 'pvp', 'outright');
+CREATE TYPE fb_status_enum AS ENUM ('pending', 'canceled','accepted', 'rejected');
+
+CREATE TYPE bid_dir_enum AS ENUM ('up', 'down', 'at');
+-- this safe 
+--ALTER TYPE your_enum_type ADD VALUE 'new_value';
+/*
+Workaround: Fully Replace Enum (e.g., for rename/remove)
+You must:
+Create a new enum type
+Alter all columns using the old enum to use the new enum
+Drop the old enum
+
+-- 1. Create a new enum
+CREATE TYPE player_status_enum_v2 AS ENUM ('active', 'injured', 'suspended');
+
+-- 2. Alter table to use the new enum
+ALTER TABLE fsr_players
+  ALTER COLUMN status TYPE player_status_enum_v2
+  USING status::text::player_status_enum_v2;
+
+-- 3. Drop the old enum
+DROP TYPE player_status_enum;
+
+-- 4. Rename new enum to old name (optional)
+ALTER TYPE player_status_enum_v2 RENAME TO player_status_enum;
+
+*/
+DROP TABLE IF EXISTS  fsr_user_leagues;
+DROP TABLE IF EXISTS  fsr_roster;
+DROP TABLE IF EXISTS  fsr_team;
+DROP TABLE IF EXISTS  fsr_market;
+DROP TABLE IF EXISTS  fsr_market_bids;
+DROP TABLE IF EXISTS  fsr_player;
+DROP TABLE IF EXISTS  fsr_trade;
+DROP TABLE IF EXISTS  fsr_user_auth;
+DROP TABLE IF EXISTS  fsr_user;
+DROP TABLE IF EXISTS  fsr_tenant;
+
+
+-- fsr_tenant
+CREATE TABLE fsr_tenant (
+    tenant_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+	code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    logo TEXT,
+    platform TEXT,
+    platform_url TEXT,
+	game_setting jsonb,
+    platform_auth_info JSONB, --{client_id, key, callback}
+	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+--manual setup
+insert into fsr_tenant ( name, code,platform_auth_info,game_setting) values ('Yahoo Fantasy Sports', 'yahoo', '{"client_id":"test123","secret_key":"xxxx","redirect_url":"https://api.example.com/auth/callback"}' , 
+'{"football":{"code":"nfl","player_order":["QB","WR","RB","TE","K","DEF"]}}');
+---yahoo : 00000000-0000-0000-0000-000000000002
+
+CREATE TABLE fsr_game_settings (
+  game_code TEXT not null ,
+  tenant_id uuid not null,
+  game_name TEXT ,
+  settings JSONB,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  unique ( game_code, tenant_id)
+);
+
+insert into fsr_game_settings (game_code, tenant_id, game_name,settings) values ('nfl','00000000-0000-0000-0000-000000000001','football','{"player_order":["QB","WR","RB","TE","K","DEF"]}');
+
+
+-- fsr_user
+CREATE TABLE fsr_user (
+    user_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tenant_id UUID NOT NULL REFERENCES fsr_tenant(tenant_id), -- ON DELETE CASCADE, -- for production
+    user_name TEXT,
+	full_name text,
+    user_guid TEXT UNIQUE,
+    email TEXT ,
+    phone TEXT,
+	is_league_mgr boolean DEFAULT false not null,
+	role user_role_enum not null,
+    signup_method signup_method_enum not null,
+	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- use proc
+-- store create user id not exis from login
+-- store access token
+
+-- fsr_user_auth
+CREATE TABLE fsr_user_auth (
+    user_id UUID PRIMARY KEY REFERENCES fsr_user(user_id), -- ON DELETE CASCADE, -- for production
+    access_token TEXT NOT NULL,
+	refresh_token TEXT ,
+    expires_at  TIMESTAMP NOT NULL,
+	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- fsr_games
+DROP TABLE IF EXISTS fsr_games;
+CREATE TABLE fsr_games (
+    game_key TEXT NOT NULL,
+    tenant_id UUID NOT NULL, -- REFERENCES fsr_tenant(tenant_id),
+    game_info JSONB,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (game_key, tenant_id)
+);
+
+-- fsr_leagues
+DROP TABLE IF EXISTS fsr_leagues;
+CREATE TABLE fsr_leagues (
+  id SERIAL PRIMARY KEY,
+  league_key TEXT not null ,
+  tenant_id UUID not null,
+  game_key TEXT NOT NULL,
+  manager uuid ,
+  league_status league_status_enum not null,
+  league_info jsonb,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  unique (league_key, tenant_id)
+);
+
+CREATE TABLE fsr_league_users (
+  id SERIAL PRIMARY KEY,
+  league_key TEXT NOT NULL,
+  tenant_id UUID NOT NULL,
+  user_id UUID, 
+  role league_role_enum not null, 
+  joined_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (league_key, user_id)
+);
+
+-- fsr_team
+DROP TABLE IF EXISTS fsr_teams;
+CREATE TABLE fsr_teams (
+  id SERIAL PRIMARY KEY,
+  team_key TEXT NOT NULL,
+  league_key TEXT NOT NULL,
+  tenant_id UUID NOT NULL,
+  team_abbr text,  
+  team_name TEXT,  
+  team_info jsonb,
+  UNIQUE(team_key, tenant_id)
+);
+
+DROP TABLE IF EXISTS fsr_team_managers;
+CREATE TABLE fsr_team_managers (  
+  id SERIAL PRIMARY KEY,
+  team_key TEXT NOT NULL,
+  tenant_id UUID NOT NULL,
+  manager_name text,
+  manager_uid text,   
+  manager_info jsonb,
+  is_commissioner boolean DEFAULT false,
+  joined_at TIMESTAMPTZ DEFAULT NOW() ,
+  UNIQUE(team_key, tenant_id) 
+);
+
+--team = roster : list of all players draft
+
+-- fsr_player
+DROP TABLE IF EXISTS fsr_player;
+CREATE TABLE fsr_player (
+    id SERIAL PRIMARY KEY,
+    player_key TEXT NOT NULL,
+	tenant_id UUID NOT NULL,
+	league_key TEXT not null,	
+    player_name TEXT,
+	team_abbr text,
+	position text,
+	player_status player_status_enum not null,
+	player_info jsonb, --includes meta	
+	UNIQUE (player_key, league_key, tenant_id)
+);
+
+DROP TABLE IF EXISTS fsr_player_stats;
+CREATE TABLE fsr_player_stats (
+    id SERIAL PRIMARY KEY,
+    player_key TEXT NOT NULL,
+	tenant_id UUID NOT NULL,
+	season text not null,
+	league_key TEXT not null ,		
+    player_points numeric,    
+	player_rank numeric,    	
+	player_stats jsonb, --includes stats
+	UNIQUE (player_key, league_key, tenant_id, season)
+);
+
+DROP TABLE IF EXISTS fsr_stat_category;
+CREATE TABLE fsr_stat_category (
+    id SERIAL PRIMARY KEY,
+    league_key TEXT not null ,		
+	game_code TEXT not null ,
+    tenant_id UUID NOT NULL,	
+    stat_id numeric not null,     
+	stat_name text not null,
+    stat_abbr text not null,
+    season text,	
+	stat_info jsonb , 	
+	UNIQUE (league_key, tenant_id, game_code, stat_id)
+);
+
+
+-- fsr_roster
+DROP TABLE IF EXISTS fsr_roster;
+CREATE TABLE fsr_roster (
+  id SERIAL PRIMARY KEY,
+  owner_id UUID not null,  
+  team_key TEXT not null,
+  league_key TEXT not null,
+  player_key TEXT not null,  
+  borrowed_from UUID,
+  lended_to UUID,
+  start_date TIMESTAMPTZ,
+  return_date TIMESTAMPTZ,
+  is_borrowed BOOLEAN DEFAULT false,
+  is_lended BOOLEAN DEFAULT false,
+  is_on_market BOOLEAN DEFAULT false,
+  roster_info jsonb,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  -- no FKs for speed
+  UNIQUE (owner_id, team_key, player_key, league_key)
+);
+
+-- One proc to call from roster api
+-- store/update leagure 
+-- store/update team
+-- store/update player_id
+-- store/updat roster
+
+-- fsr_market
+DROP TABLE IF EXISTS fsr_market;
+CREATE TABLE fsr_market (
+    order_id SERIAL PRIMARY KEY,
+	tenant_id UUID NOT NULL,
+	league_key TEXT not null,
+    orderby_id UUID not null ,
+    orderby_type orderby_type_enum not null,
+	order_type order_type_enum not null,
+    order_status order_status_enum not null,
+	order_expiry TIMESTAMP not null,
+	order_info jsonb,
+	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+DROP TABLE IF EXISTS fsr_market_offers;
+CREATE TABLE fsr_market_offers (
+	offer_id SERIAL PRIMARY KEY,
+    order_id int not null,
+	player_fsrteam_id int not null, -- own team/roster. ideally should be roster id.
+    offered_by UUID not null ,
+	offer_player_key text, 
+    ask_price NUMERIC,
+    start_date TIMESTAMPTZ,
+    end_date TIMESTAMPTZ,
+    offer_status fb_status_enum not null,
+    offer_info jsonb,
+	offered_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+	updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- fsr_market_bids
+DROP TABLE IF EXISTS fsr_market_bids;
+CREATE TABLE fsr_market_bids (
+    bid_id SERIAL PRIMARY KEY,
+    order_id INT not null, 
+	player_fsrteam_id int not null,  -- other team/roster ideally should be roster id.
+    bidder_id UUID not null,
+	bid_player_key text,
+    bid_price NUMERIC ,
+    start_date TIMESTAMPTZ,
+    end_date TIMESTAMPTZ,
+    bid_status fb_status_enum not null,    
+    bid_info jsonb,
+	bid_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+	updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- fsr_trade
+DROP TABLE IF EXISTS fsr_trade;
+CREATE TABLE fsr_trade (
+    trade_id SERIAL PRIMARY KEY,
+    order_id INT not null,
+	offer_id INT not null,
+    bid_id INT not null,
+    is_automatch yn_enum not null,
+	trade_info jsonb,
+    trade_ts TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+

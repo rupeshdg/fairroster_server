@@ -1,0 +1,148 @@
+DROP FUNCTION  IF EXISTS  getUserRoster;
+--select getUserRoster('yahoo','00000000-0000-0000-0000-000000000101','football');
+CREATE OR REPLACE FUNCTION getUserRoster (
+  in_tenant_code text,
+  in_user_id uuid,
+  in_game TEXT default null     
+)
+RETURNS JSONB AS $$
+DECLARE
+	l_tenant_id UUID;
+	l_league_key text;
+	l_team_key text;
+	l_team_mgr text;
+	l_league_mgr text;
+	l_league_info jsonb;
+	l_team_info jsonb;
+	l_player_list jsonb;
+	l_return_obj jsonb;
+	l_isError boolean := false;
+BEGIN
+
+	l_tenant_id = ( select tenant_id from fsr_tenant where code = in_tenant_code);	
+	l_league_key = ( select lu.league_key from fsr_league_users lu 
+						inner join fsr_leagues fl on fl.league_key = lu.league_key
+						where lu.user_id = 	in_user_id
+						and fl.league_status='active'
+						and lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
+					);
+	raise notice 'l_league_key %', l_league_key;
+	if ( l_league_key is null ) then
+		l_isError = true;
+	end if;
+	
+	if ( not l_isError ) then 
+		select manager_name, team_key into l_team_mgr, l_team_key
+		from fsr_team_managers 
+			where tenant_id=l_tenant_id
+			and manager_uid = ( select user_guid 
+								from fsr_user 
+								where user_id=in_user_id)
+		;
+/*		
+		l_league_mgr = ( select manager_name from fsr_team_managers fm
+						inner join fsr_leagues fl on fl.tenant_id = fm.tenant_id
+												  and (fl.league_info->>'guid')::text = fm.manager_uid 
+						where fm.tenant_id=l_tenant_id
+						and fl.league_key = l_league_key
+					  );
+*/		
+
+		l_league_mgr = ( select	ftm.manager_name as manager 
+				from fsr_leagues fl 
+				inner join fsr_league_users flu on flu.league_key = fl.league_key 
+											and flu.tenant_id = fl.tenant_id
+											and flu.role = 'manager'
+				inner join fsr_user fu on fu.user_id = flu.user_id		
+				inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid
+				where fl.league_key = l_league_key
+				and fl.tenant_id = l_tenant_id )
+		;
+		
+		-- Create temporary table
+		CREATE TEMP TABLE temp_team (
+			team_key text,
+			team_name text,
+			manager text 
+		) ON COMMIT DROP;
+
+		l_league_info = ( select row_to_json(t) from ( select league_key ,
+			id as league_id ,
+			(case when upper(league_info->'games'->0->'leagues'->0->>'name') = 'RBC CFG FFBL'
+						then 'Fantasy Sports Repo' ELSE league_info->'games'->0->'leagues'->0->>'name' END ) as league_name ,
+			league_info->'games'->0->>'name' as name ,
+			league_info->'games'->0->>'season' as season ,
+			l_league_mgr as manager  ,			
+			league_info->'games'->0->>'code' game_code ,
+			league_info->'games'->0->>'url' as url ,
+			fs.settings as game_settings
+		from fsr_leagues fl 
+		inner join fsr_game_settings fs on fs.tenant_id = fl.tenant_id
+										  and fs.game_code = lower(league_info->'games'->0->>'code')
+		where fl.league_key = l_league_key
+		and fl.tenant_id = l_tenant_id
+		) t ) ;
+		
+		insert into temp_team 
+		 select team_key, team_name, null
+		 from fsr_teams
+		 where tenant_id=l_tenant_id
+		 and team_key=l_team_key	
+		;
+		update temp_team set manager = ( 
+			select manager_name from fsr_team_managers 
+			where tenant_id=l_tenant_id
+			and team_key=l_team_key	
+			limit 1
+		);
+		
+		l_team_info = ( select jsonb_agg(tt) from ( select * from temp_team ) tt );
+		
+		l_player_list= ( select jsonb_agg(ttt) from ( select 
+				ft.id as fsr_team_id,
+				fr.owner_id as owner_id,
+				fp.id as player_id,
+				fp.player_key, 
+				fp.player_name as name, 
+				fp.team_abbr as player_team, 
+				(fp.player_info->>'editorial_team_full_name')::text as player_team_full,
+				fp.position,	
+				fs.player_points as points,
+				(fp.player_info->>'position_type')::text as position_type,
+				(fp.player_info->>'url')::text as player_profile_url,
+				(fp.player_info->>'primary_position')::text as primary_position ,
+				(fp.player_info->'headshot'->>'url') as headshots,
+				(fp.player_info->>'uniform_number')::text as uniform_number,
+				true as is_on_team,
+				fr.is_borrowed,
+				fr.is_lended,
+				fr.is_on_market,
+				fr.start_date,
+				fr.return_date
+		from fsr_roster fr
+		inner join fsr_user fu on fu.user_id = fr.owner_id
+		inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
+		inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+		inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+		where fr.owner_id = in_user_id
+		and fr.league_key = l_league_key
+		and fr.team_key = l_team_key
+		) ttt );
+		
+		l_return_obj = ( select row_to_json(x) from (
+						select 'success' as status,
+							   l_team_mgr as manager ,
+							   l_league_info as league_info,
+							   l_team_info as team_info,
+							   l_player_list as player_list
+						) x );
+	else 
+				l_return_obj = ( select row_to_json(x) from (
+						select 'failed' as status							   
+						) x );
+	end if;
+	
+	RETURN l_return_obj;
+	
+END;
+$$ LANGUAGE plpgsql;
