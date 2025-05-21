@@ -76,11 +76,25 @@ BEGIN
 				fp.id as player_id,
 				fmf.player_fsrteam_id ,
 				fmf.ask_price,
-					(case when (select (count(*)>0) from fsr_market_bids where order_id=fm.order_id and bid_price is not null) then ( select max(bid_price) from fsr_market_bids where order_id=fm.order_id and bid_price is not null) else null end )
+					(case when (select (count(*)>0) from fsr_market_bids where order_id=fm.order_id 
+															and bid_price is not null) 
+															then ( select max(bid_price) 
+																from fsr_market_bids 
+																where order_id=fm.order_id 
+																and bid_price is not null) 
+															else null end )
 				as best_bid,
-					(select count(*) from fsr_market_bids where order_id=fm.order_id and bid_price is not null) 
+					(select count(*) from fsr_market_bids where order_id=fm.order_id 
+															and bid_price is not null 
+															and bid_status = 'pending'::fb_status_enum ) 
 				as bid_count,
-					(case when (select (count(*)>0) from fsr_market_bids where order_id=fm.order_id and bid_price is not null) then ( SELECT TO_CHAR(MAX(bid_at), 'MM-DD-YYYY HH24:MI TZ') AS max_offer_time FROM fsr_market_bids where order_id=fm.order_id and bid_price is not null) else NULL end ) 
+					(case when (select (count(*)>0) from fsr_market_bids where order_id=fm.order_id 
+																	and bid_price is not null) 
+																then ( SELECT TO_CHAR(MAX(bid_at), 'MM-DD-YYYY HH24:MI TZ') AS max_offer_time 
+																FROM fsr_market_bids 
+																where order_id=fm.order_id 
+																and bid_price is not null) 
+																else NULL end ) 
 				as last_bid_at ,
 				(case when fmf.start_date is not null and fmf.end_date is not null then
 					format_duration_label(fmf.start_date, fmf.end_date, 'w') else '0'

@@ -98,7 +98,9 @@ BEGIN
 		
 		l_team_info = ( select jsonb_agg(tt) from ( select * from temp_team ) tt );
 		
-		l_player_list= ( select jsonb_agg(ttt) from ( select 
+
+		CREATE TEMP TABLE temp_roster ON COMMIT DROP AS
+			select 
 				ft.id as fsr_team_id,
 				fr.owner_id as owner_id,
 				fp.id as player_id,
@@ -114,20 +116,85 @@ BEGIN
 				(fp.player_info->'headshot'->>'url') as headshots,
 				(fp.player_info->>'uniform_number')::text as uniform_number,
 				true as is_on_team,
-				fr.is_borrowed,
-				fr.is_lended,
 				fr.is_on_market,
-				fr.start_date,
-				fr.return_date
-		from fsr_roster fr
-		inner join fsr_user fu on fu.user_id = fr.owner_id
-		inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
-		inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
-		inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
-		where fr.owner_id = in_user_id
-		and fr.league_key = l_league_key
-		and fr.team_key = l_team_key
-		) ttt );
+				false as is_borrowed,
+				null borrowed_from,
+				null as borrowed_from_team,
+				false as is_lended,	
+				null as lended_to,
+				null as lended_to_team,				
+				null as start_date,
+				null as return_date
+			from fsr_roster fr
+			inner join fsr_user fu on fu.user_id = fr.owner_id
+			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
+			inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			left join fsr_repo_roster frr on frr.owner_id = fr.owner_id 
+											and frr.player_key = fr.player_key 
+											and frr.is_lended
+											and frr.start_date::date < now()::date
+											and frr.return_date::date > now()::date
+			where fr.owner_id = in_user_id
+			and fr.league_key = l_league_key
+			and fr.team_key = l_team_key
+			and frr.player_key is null 
+			union
+			select 
+				ft.id as fsr_team_id,
+				fr.owner_id as owner_id,
+				fp.id as player_id,
+				fp.player_key, 
+				fp.player_name as name, 
+				fp.team_abbr as player_team, 
+				(fp.player_info->>'editorial_team_full_name')::text as player_team_full,
+				fp.position,	
+				fs.player_points as points,
+				(fp.player_info->>'position_type')::text as position_type,
+				(fp.player_info->>'url')::text as player_profile_url,
+				(fp.player_info->>'primary_position')::text as primary_position ,
+				(fp.player_info->'headshot'->>'url') as headshots,
+				(fp.player_info->>'uniform_number')::text as uniform_number,
+				true as is_on_team,
+				null as is_on_market,
+				fr.is_borrowed,
+				fr.borrowed_from,
+				null as borrowed_from_team,
+				fr.is_lended,	
+				fr.lended_to,
+				null as lended_to_team,			
+				TO_CHAR(fr.start_date, 'MM-DD-YYYY HH24:MI TZ') as start_date,
+				TO_CHAR(fr.return_date, 'MM-DD-YYYY HH24:MI TZ') as return_date
+			from fsr_repo_roster fr
+			inner join fsr_user fu on fu.user_id = fr.owner_id
+			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
+			inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			where fr.owner_id = in_user_id
+			and fr.league_key = l_league_key
+			and fr.team_key = l_team_key
+			and fr.is_borrowed 
+			and fr.start_date::date < now()::date
+			and fr.return_date::date > now()::date
+		;
+		
+		update temp_roster tr set borrowed_from_team = ft.team_abbr
+		from fsr_user fu
+		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
+		inner join fsr_teams ft on ft.team_key = ftm.team_key
+		where tr.is_lended = true
+		and fu.user_id = tr.borrowed_from
+		;
+
+		update temp_roster tr set lended_to_team = ft.team_abbr
+		from fsr_user fu
+		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
+		inner join fsr_teams ft on ft.team_key = ftm.team_key
+		where tr.is_lended = true
+		and fu.user_id = tr.lended_to
+		;
+
+		l_player_list= ( select jsonb_agg(ttt) from ( select * from temp_roster ) ttt );
 		
 		l_return_obj = ( select row_to_json(x) from (
 						select 'success' as status,

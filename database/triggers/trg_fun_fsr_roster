@@ -1,0 +1,4 @@
+CREATE TRIGGER trg_def_fsr_roster
+BEFORE DELETE ON fsr_roster
+FOR EACH ROW
+EXECUTE FUNCTION trg_def_fsr_roster();

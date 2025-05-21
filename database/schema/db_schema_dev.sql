@@ -230,18 +230,49 @@ CREATE TABLE fsr_roster (
   team_key TEXT not null,
   league_key TEXT not null,
   player_key TEXT not null,  
-  borrowed_from UUID,
-  lended_to UUID,
-  start_date TIMESTAMPTZ,
-  return_date TIMESTAMPTZ,
-  is_borrowed BOOLEAN DEFAULT false,
-  is_lended BOOLEAN DEFAULT false,
   is_on_market BOOLEAN DEFAULT false,
   roster_info jsonb,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   -- no FKs for speed
   UNIQUE (owner_id, team_key, player_key, league_key)
+);
+
+CREATE TABLE fsr_roster_audit (
+  audit_id SERIAL PRIMARY KEY,
+  deleted_at TIMESTAMPTZ DEFAULT NOW(),
+  deleted_by UUID,  -- optional: populate via session context if needed
+  action TEXT DEFAULT 'DELETE',  
+  -- Snapshot of deleted data
+  roster_id INT,
+  owner_id UUID,
+  team_key TEXT,
+  league_key TEXT,
+  player_key TEXT,
+  is_on_market BOOLEAN,
+  roster_info JSONB,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ
+);
+
+
+-- fsr_repo_roster
+DROP TABLE IF EXISTS fsr_repo_roster;
+CREATE TABLE fsr_repo_roster (
+  id SERIAL PRIMARY KEY,
+  owner_id UUID not null,  
+  team_key TEXT not null,
+  league_key TEXT not null,
+  player_key TEXT not null,  
+  borrowed_from UUID,
+  lended_to UUID,
+  start_date TIMESTAMPTZ,
+  return_date TIMESTAMPTZ,
+  is_borrowed BOOLEAN DEFAULT false,
+  is_lended BOOLEAN DEFAULT false,
+  roster_info jsonb,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- One proc to call from roster api

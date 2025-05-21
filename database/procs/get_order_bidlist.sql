@@ -105,17 +105,18 @@ BEGIN
 				))
 */
 		
-		
-		
 			update TEMP_ORDER tx set bid_list = ( select jsonb_agg(ttt) from ( 	select 
+					fmb.bid_id,
 					ft.team_abbr as bidder_team, 
 					fmb.bid_price,
-					TO_CHAR(fmb.bid_at, 'MM-DD-YYYY HH24:MI TZ') as bid_at		
+					TO_CHAR(fmb.bid_at, 'MM-DD-YYYY HH24:MI TZ') as bid_at,
+					(fmb.bidder_id=in_user_id)  as is_my_bid		
 				from fsr_market_bids fmb
 				inner join fsr_user fu on fu.user_id = fmb.bidder_id		
 				inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid
 				inner join fsr_teams ft on ft.team_key = ftm.team_key
 				where fmb.order_id = tx.order_id
+				and fmb.bid_status = 'pending'::fb_status_enum
 				and fmb.player_fsrteam_id = tx.player_fsrteam_id
 				) ttt );
 		
