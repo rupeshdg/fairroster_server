@@ -124,7 +124,10 @@ BEGIN
 				null as lended_to,
 				null as lended_to_team,				
 				null as start_date,
-				null as return_date
+				null as return_date,
+				null as order_id,
+				null as order_type,
+				null as borrow_cost
 			from fsr_roster fr
 			inner join fsr_user fu on fu.user_id = fr.owner_id
 			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
@@ -164,7 +167,10 @@ BEGIN
 				fr.lended_to,
 				null as lended_to_team,			
 				TO_CHAR(fr.start_date, 'MM-DD-YYYY HH24:MI TZ') as start_date,
-				TO_CHAR(fr.return_date, 'MM-DD-YYYY HH24:MI TZ') as return_date
+				TO_CHAR(fr.return_date, 'MM-DD-YYYY HH24:MI TZ') as return_date,
+				null as order_id,
+				null as order_type,
+				null as borrow_cost
 			from fsr_repo_roster fr
 			inner join fsr_user fu on fu.user_id = fr.owner_id
 			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
@@ -182,7 +188,7 @@ BEGIN
 		from fsr_user fu
 		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
 		inner join fsr_teams ft on ft.team_key = ftm.team_key
-		where tr.is_lended = true
+		where tr.is_borrowed = true
 		and fu.user_id = tr.borrowed_from
 		;
 
@@ -193,6 +199,19 @@ BEGIN
 		where tr.is_lended = true
 		and fu.user_id = tr.lended_to
 		;
+
+		update temp_roster tp set 	borrow_cost=fmb.bid_price,
+											order_id = fmf.order_id,
+											order_type = fm.order_type
+				from fsr_market_offers fmf 
+				inner join fsr_market_bids fmb on fmb.order_id = fmf.order_id
+											and fmb.bid_status = 'accepted'::fb_status_enum
+				inner join fsr_market fm on fm.order_id = fmf.order_id
+											and fm.order_status = 'closed'::order_status_enum
+				where fmf.offer_player_key = tp.player_key
+				and fmf.offer_status = 'accepted'::fb_status_enum
+				and tp.is_borrowed 
+				;
 
 		l_player_list= ( select jsonb_agg(ttt) from ( select * from temp_roster ) ttt );
 		

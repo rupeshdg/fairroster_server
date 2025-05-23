@@ -47,27 +47,6 @@
 				player_list jsonb	
 			) ON COMMIT DROP;
 			
-			CREATE TEMP TABLE temp_players (
-				team_key text,
-				player_id text,
-				player_key text,
-				name text,
-				player_team text,
-				player_team_full text,
-				position text,
-				primary_position text,
-				position_type text,
-				player_profile_url  text,
-				headshots text,
-				points  text , 
-				uniform_number text,
-				is_on_market boolean,
-				order_id numeric,
-				order_type text,
-				is_on_team boolean
-			) ON COMMIT DROP;
-			
-
 			l_league_info = ( select row_to_json(t) from ( select league_key ,
 				id as league_id ,
 				--temp hack
@@ -85,59 +64,138 @@
 			and fl.tenant_id = l_tenant_id
 			) t ) ;
 			
-			--Deopendency on roster as 
-			--roster is a common link bewteen team and players
-			--while roster can not be created unless user logged in on platform to get his user_id.
-			/*
-			insert into temp_players
-			select 
-					ft.team_key,
-					(fp.player_info->>'player_id')::text as player_id,
-					fp.player_key, 
-					fp.player_name as name, 
-					fp.team_abbr as player_team, 				
-					fp.position,	
-					(fp.player_info->>'url')::text as player_profile_url,
-					(fp.player_info->'headshot') as headshot,
-					fs.player_points as points
-					from fsr_roster fr 
-					inner join fsr_user fu on fu.user_id = fr.owner_id
-					inner join fsr_teams ft on ft.team_key = fr.team_key 
-											and ft.league_key = fr.league_key 
-											and fu.tenant_id = fs.tenant_id
-					inner join fsr_player fp on fp.tenant_id = ft.tenant_id 
-											and fp.league_key = ft.league_key
-					inner join fsr_player_stats fs on fs.player_key = fp.player_key 
-										and fs.league_key = ft.league_key 
-										and fs.tenant_id = ft.tenant_id				
-					where fr.owner_id = in_user_id
-					and fr.league_key = l_league_key	
-					and fr.tenant_id=l_tenant_id					
-				;
-			*/
 			
+			CREATE TEMP TABLE temp_roster ON COMMIT DROP AS
+			select 
+				ft.id as fsr_team_id,
+				ft.team_key,
+				fr.owner_id as owner_id,
+				fp.id as player_id,
+				fp.player_key, 
+				fp.player_name as name, 
+				fp.team_abbr as player_team, 
+				(fp.player_info->>'editorial_team_full_name')::text as player_team_full,
+				fp.position,	
+				fs.player_points as points,
+				(fp.player_info->>'position_type')::text as position_type,
+				(fp.player_info->>'url')::text as player_profile_url,
+				(fp.player_info->>'primary_position')::text as primary_position ,
+				(fp.player_info->'headshot'->>'url') as headshots,
+				(fp.player_info->>'uniform_number')::text as uniform_number,
+				(in_user_id = fr.owner_id) as is_on_team,
+				fr.is_on_market,
+				false as is_borrowed,
+				null borrowed_from,
+				null as borrowed_from_team,
+				false as is_lended,	
+				null as lended_to,
+				null as lended_to_team,				
+				null as start_date,
+				null as return_date,
+				null as order_id,
+				null as order_type,
+				null as borrow_cost
+			from fsr_roster fr
+			inner join fsr_user fu on fu.user_id = fr.owner_id
+			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
+			inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			left join fsr_repo_roster frr on frr.owner_id = fr.owner_id 
+											and frr.player_key = fr.player_key 
+											and frr.is_lended
+											and frr.start_date::date < now()::date
+											and frr.return_date::date > now()::date
+			where fr.league_key = l_league_key
+			and frr.player_key is null 
+			union
+			select 
+				ft.id as fsr_team_id,
+				ft.team_key,
+				fr.owner_id as owner_id,
+				fp.id as player_id,
+				fp.player_key, 
+				fp.player_name as name, 
+				fp.team_abbr as player_team, 
+				(fp.player_info->>'editorial_team_full_name')::text as player_team_full,
+				fp.position,	
+				fs.player_points as points,
+				(fp.player_info->>'position_type')::text as position_type,
+				(fp.player_info->>'url')::text as player_profile_url,
+				(fp.player_info->>'primary_position')::text as primary_position ,
+				(fp.player_info->'headshot'->>'url') as headshots,
+				(fp.player_info->>'uniform_number')::text as uniform_number,
+				(in_user_id = fr.owner_id) as is_on_team,
+				null as is_on_market,
+				fr.is_borrowed,
+				fr.borrowed_from,
+				null as borrowed_from_team,
+				fr.is_lended,	
+				fr.lended_to,
+				null as lended_to_team,			
+				TO_CHAR(fr.start_date, 'MM-DD-YYYY HH24:MI TZ') as start_date,
+				TO_CHAR(fr.return_date, 'MM-DD-YYYY HH24:MI TZ') as return_date,
+				null as order_id,
+				null as order_type,
+				null as borrow_cost
+			from fsr_repo_roster fr
+			inner join fsr_user fu on fu.user_id = fr.owner_id
+			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
+			inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			where fr.league_key = l_league_key
+			and fr.is_borrowed 
+			and fr.start_date::date < now()::date
+			and fr.return_date::date > now()::date
+		;
+
+		update temp_roster tr set borrowed_from_team = ft.team_abbr
+		from fsr_user fu
+		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
+		inner join fsr_teams ft on ft.team_key = ftm.team_key
+		where tr.is_borrowed = true
+		and fu.user_id = tr.borrowed_from
+		;
+
+		update temp_roster tr set lended_to_team = ft.team_abbr
+		from fsr_user fu
+		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
+		inner join fsr_teams ft on ft.team_key = ftm.team_key
+		where tr.is_lended = true
+		and fu.user_id = tr.lended_to
+		;
+
 			--
-			--Added team_key on to player_info as temp hack.
-			
-			insert into temp_players
+			--Added team_key on to player_info as temp hack.			
+			insert into temp_roster
 			select 
-					ft.team_key,				
+					ft.id as fsr_team_id,
+					ft.team_key,		
+					null as owner_id,		
 					fp.id as player_id,
 					fp.player_key, 
 					fp.player_name as name, 
 					fp.team_abbr as player_team, 	
 					(fp.player_info->>'editorial_team_full_name')::text as player_team_full,	
 					fp.position,	
-					(fp.player_info->>'primary_position')::text as primary_position ,
-					(fp.player_info->>'position_type')::text as position_type,
-					(fp.player_info->>'url')::text as player_profile_url,				
-					(fp.player_info->'headshot'->>'url') as headshots,
 					fs.player_points as points,
+					(fp.player_info->>'position_type')::text as position_type,
+					(fp.player_info->>'url')::text as player_profile_url,
+					(fp.player_info->>'primary_position')::text as primary_position ,
+					(fp.player_info->'headshot'->>'url') as headshots,
 					(fp.player_info->>'uniform_number')::text as uniform_number,
+					(l_myTeamId=ft.id) as is_on_team,
 					false as is_on_market,
+					false as is_borrowed,
+					null as borrowed_from,
+					null as borrowed_from_team,
+					false as is_lended,	
+					null as lended_to,
+					null as lended_to_team,			
+					null as start_date,
+					null as return_date,
 					null as order_id,
 					null as order_type,
-					(l_myTeamId=ft.id) as is_on_team
+					null as borrow_cost
 					from fsr_teams ft 
 					inner join fsr_player fp on fp.tenant_id = ft.tenant_id 
 											and fp.league_key = ft.league_key
@@ -146,16 +204,30 @@
 										and fs.league_key = ft.league_key 
 										and fs.tenant_id = ft.tenant_id				
 					where ft.league_key = l_league_key	
-					and ft.tenant_id=l_tenant_id					
+					and ft.tenant_id=l_tenant_id	
+					and ft.team_key not in ( select distinct team_key from temp_roster )				
 				;
 				
-				update temp_players tp set is_on_market = true , 
+				update temp_roster tp set 	is_on_market=true,
 											order_id = fmf.order_id,
 											order_type = fm.order_type
 				from fsr_market_offers fmf 
 				inner join fsr_market fm on fm.order_id = fmf.order_id
 											and fm.order_status = 'open'::order_status_enum
 				where fmf.offer_player_key = tp.player_key
+				;
+
+				update temp_roster tp set 	borrow_cost=fmb.bid_price,
+											order_id = fmf.order_id,
+											order_type = fm.order_type
+				from fsr_market_offers fmf 
+				inner join fsr_market_bids fmb on fmb.order_id = fmf.order_id
+											and fmb.bid_status = 'accepted'::fb_status_enum
+				inner join fsr_market fm on fm.order_id = fmf.order_id
+											and fm.order_status = 'closed'::order_status_enum
+				where fmf.offer_player_key = tp.player_key
+				and fmf.offer_status = 'accepted'::fb_status_enum
+				and tp.is_borrowed 
 				;
 				
 			 insert into temp_team 
@@ -165,7 +237,7 @@
 					fm.manager_name, 
 					(l_myTeamId=ft.id) as is_my_team,
 					(select jsonb_agg(ttt) from
-						(select * from temp_players where team_key = ft.team_key) ttt )
+						(select * from temp_roster where team_key = ft.team_key) ttt )
 			 from fsr_teams ft 
 			 inner join fsr_team_managers fm on fm.tenant_id = ft.tenant_id
 											and fm.team_key = ft.team_key		 
