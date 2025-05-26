@@ -142,7 +142,7 @@ BEGIN
 					RETURNING team_key INTO l_teamKey
 					;
 				
-					raise notice 'l_teamKey : %',l_teamKey;
+					--raise notice 'l_teamKey : %',l_teamKey;
 
 					update fsr_player set  player_info = jsonb_set(player_info, '{team_key}',to_jsonb(l_teamKey) )
 					where player_key = l_tradedPlayerKey
