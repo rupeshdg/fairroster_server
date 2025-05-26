@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION post_trade_order (
   in_player_key text,
   in_order_type text,
   in_ask_price numeric,
-  in_expiry TIMESTAMP     
+  in_expiry TIMESTAMPTZ     
 )
 RETURNS JSONB AS $$
 DECLARE	
@@ -14,7 +14,7 @@ DECLARE
 	l_league_key text;
 	l_order_id int;
 	l_offer_id int;
-	l_orderby_type text;
+ 	l_orderby_type text;
 	l_return_obj jsonb;
 	l_isError boolean := false;
 	l_errMsg text;
@@ -75,7 +75,7 @@ BEGIN
 	end if;
 		
 	if ( not l_isError ) then 	
-		
+
 		--Validate the player offer belong to user roster/team
 		if ( not l_isError and (select (count(ft.*)>0) from fsr_user fu		
 			inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
@@ -125,7 +125,9 @@ BEGIN
 						) x );
 	else 
 		l_return_obj = ( select row_to_json(x) from (
-				select 'failed' as status							   
+				select 
+					'failed' as status,
+					l_errMsg as error							   
 				) x );
 	
 	end if;

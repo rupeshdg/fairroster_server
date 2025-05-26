@@ -106,7 +106,8 @@ BEGIN
 			inner join fsr_teams ftf on ftf.id = fmf.player_fsrteam_id
 			inner join fsr_teams ftb on ftb.id = fmb.player_fsrteam_id
 			inner join fsr_player fp on fp.player_key = fmf.offer_player_key
-			where fm.order_status = 'closed'::order_status_enum
+			where ftr.trade_status='executed' 
+			and fm.order_status = 'closed'::order_status_enum
 			and ( case when in_order_type is not null then (fm.order_type = in_order_type::order_type_enum) else true end )
 			and ( case when in_trade_date is not null then trade_ts::date = in_trade_date::date 
 					else true end )

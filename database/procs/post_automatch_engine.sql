@@ -1,5 +1,5 @@
 DROP FUNCTION  IF EXISTS  post_automatch_engine;
---select post_automatch_engine('00000000-0000-0000-0000-000000000003','2025-05-19 00:01:00');
+--select post_automatch_engine('00000000-0000-0000-0000-000000000003','football','2025-05-19 00:01:00');
 CREATE OR REPLACE FUNCTION post_automatch_engine (
   in_user_id uuid,
   in_game TEXT default null,
@@ -22,6 +22,7 @@ DECLARE
 	l_tradedPlayerKey text;
 	l_rowCount numeric;
 	l_bidCount numeric;
+	l_tempTKey text;
 	l_return_obj jsonb;
 	l_isErrMsg text ;
 	l_isError boolean := false;
@@ -93,7 +94,7 @@ BEGIN
 				RETURNING bid_id, bidder_id INTO l_acceptedBid, l_bidWinnerId
 				;
 	
-				update fsr_market_bids fmb set bid_status = 'rejected'::fb_status_enum , updated_at=now()
+				update fsr_market_bids fmb set bid_status = 'expired'::fb_status_enum , updated_at=now()
 					from fsr_market fm
 					inner join fsr_market_offers fmf on fmf.order_id = fm.order_id
 														and fmf.offer_status = 'pending'::fb_status_enum
@@ -123,8 +124,8 @@ BEGIN
 			;
 			
 			if ( l_orderStatus = 'closed' ) then
-				insert into fsr_trades ( order_id, offer_id, bid_id, is_automatch )
-				select l_orderList.order_id ,l_acceptedOfferId, l_acceptedBid, true
+				insert into fsr_trades ( order_id, offer_id, bid_id, is_automatch, trade_status )
+				select l_orderList.order_id ,l_acceptedOfferId, l_acceptedBid, true, 'executed'::trade_status_enum
 				RETURNING trade_id INTO l_Tradeid;
 			
 				--Switch Players team
@@ -140,6 +141,16 @@ BEGIN
 					limit 1
 					;
 					
+					--
+					--update fsr_player player_info.team_key
+					--
+					l_tempTKey = '"' || team_key || '"';
+					raise notice 'team_key :%',l_tempTKey;
+
+					update fsr_player set  player_info = jsonb_set(player_info, '{team_key}',l_tempTKey)
+					where player_key = l_tradedPlayerKey
+					;
+
 					raise notice 'delete from fsr_roster'; 
 					raise notice ' where owner_id = %',l_acceptedById;
 					raise notice 'and player_key = %',l_tradedPlayerKey;

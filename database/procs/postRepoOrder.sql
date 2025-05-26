@@ -8,7 +8,7 @@ CREATE OR REPLACE FUNCTION post_repo_order (
   in_ask_price numeric,
   in_start_date text,  
   in_end_date text,  
-  in_expiry TIMESTAMP     
+  in_expiry TIMESTAMPTZ     
 )
 RETURNS JSONB AS $$
 DECLARE	
@@ -91,7 +91,7 @@ BEGIN
 	end if;
 		
 	if ( not l_isError ) then 	
-		
+
 		--Validate the player offer belong to user roster/team
 		if ( not l_isError and (select (count(ft.*)>0) from fsr_user fu		
 			inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 

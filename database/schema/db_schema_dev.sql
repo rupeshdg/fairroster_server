@@ -13,7 +13,13 @@ CREATE TYPE league_role_enum AS ENUM ('user', 'manager', 'commissioner');
 CREATE TYPE order_status_enum AS ENUM ('open', 'closed', 'canceled', 'expired');
 CREATE TYPE orderby_type_enum AS ENUM ('owner', 'nonowner'); -- indicates who initiated trade. offer means owner offer to market. bid means someone else bid on player.
 CREATE TYPE order_type_enum AS ENUM ('pvc', 'pvp', 'outright');
-CREATE TYPE fb_status_enum AS ENUM ('pending', 'canceled','accepted', 'rejected');
+CREATE TYPE fb_status_enum AS ENUM ('pending', 'canceled','accepted', 'rejected','expired');
+--alter type fb_status_enum add value 'returned';
+--alter type fb_status_enum add value 'rolled';
+--alter type fb_status_enum add value 'expired';
+
+CREATE TYPE trade_status_enum AS ENUM ('executed', 'canceled','deleted', 'rolled','returned');
+
 
 CREATE TYPE bid_dir_enum AS ENUM ('up', 'down', 'at');
 -- this safe 
@@ -60,16 +66,17 @@ CREATE TABLE fsr_tenant (
     logo TEXT,
     platform TEXT,
     platform_url TEXT,
-	game_setting jsonb,
     platform_auth_info JSONB, --{client_id, key, callback}
 	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 --manual setup
-insert into fsr_tenant ( name, code,platform_auth_info,game_setting) values ('Yahoo Fantasy Sports', 'yahoo', '{"client_id":"test123","secret_key":"xxxx","redirect_url":"https://api.example.com/auth/callback"}' , 
-'{"football":{"code":"nfl","player_order":["QB","WR","RB","TE","K","DEF"]}}');
+insert into fsr_tenant ( name, code,platform_auth_info) values ('Yahoo Fantasy Sports', 'yahoo',
+'{"client_id":"test123","secret_key":"xxxx","redirect_url":"https://api.example.com/auth/callback"}' , 
+);
 ---yahoo : 00000000-0000-0000-0000-000000000002
 
+/* added game_setting on fsr_games
 CREATE TABLE fsr_game_settings (
   game_code TEXT not null ,
   tenant_id uuid not null,
@@ -81,7 +88,7 @@ CREATE TABLE fsr_game_settings (
 );
 
 insert into fsr_game_settings (game_code, tenant_id, game_name,settings) values ('nfl','00000000-0000-0000-0000-000000000001','football','{"player_order":["QB","WR","RB","TE","K","DEF"]}');
-
+*/
 
 -- fsr_user
 CREATE TABLE fsr_user (
@@ -121,6 +128,7 @@ CREATE TABLE fsr_games (
     game_key TEXT NOT NULL,
     tenant_id UUID NOT NULL, -- REFERENCES fsr_tenant(tenant_id),
     game_info JSONB,
+    game_settings jsonb, 
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (game_key, tenant_id)
@@ -135,11 +143,19 @@ CREATE TABLE fsr_leagues (
   game_key TEXT NOT NULL,
   manager uuid ,
   league_status league_status_enum not null,
+  league_settings jsonb, 
   league_info jsonb,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   unique (league_key, tenant_id)
 );
+
+update fsr_leagues set league_settings = '{
+                        "rapid_order": true,
+                        "order_on_market": "1 day",
+                        "rapid_order_on_market": "30 min",
+                        "order_expiry_time": "23:59"
+}'::jsonb;
 
 CREATE TABLE fsr_league_users (
   id SERIAL PRIMARY KEY,
@@ -291,7 +307,7 @@ CREATE TABLE fsr_market (
     orderby_type orderby_type_enum not null,
 	order_type order_type_enum not null,
     order_status order_status_enum not null,
-	order_expiry TIMESTAMP not null,
+	order_expiry TIMESTAMPTZ not null,
 	order_info jsonb,
 	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
@@ -338,6 +354,8 @@ CREATE TABLE fsr_trades (
 	offer_id INT not null,
     bid_id INT not null,
     is_automatch boolean not null,
+    trade_status trade_status_enum not null,    
+    rr_date TIMESTAMPTZ,
 	trade_info jsonb,
     trade_ts TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP

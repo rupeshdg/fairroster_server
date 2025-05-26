@@ -1,5 +1,5 @@
 DROP FUNCTION  IF EXISTS  get_market;
---select get_market('00000000-0000-0000-0000-000000000101','football','repo');
+--select get_market('00000000-0000-0000-0000-000000000101','football','outright');
 CREATE OR REPLACE FUNCTION get_market (
   in_user_id uuid,
   in_game TEXT default null,
@@ -12,6 +12,7 @@ DECLARE
 	l_league_mgr text;
 	l_league_info jsonb;
 	l_market_list jsonb;
+	l_expiryTime text;
 	l_return_obj jsonb;
 	l_myTeamId int;
 	l_isError boolean := false;
@@ -63,6 +64,15 @@ BEGIN
 		and fl.tenant_id = l_tenant_id ) t )
 		;
 		
+		l_expiryTime = ( select 
+                (fl.league_settings->>'order_expiry_time')		
+			from fsr_leagues fl 
+			inner join fsr_games fs on fs.tenant_id = fl.tenant_id
+									and lower(fs.game_info->>'code') = lower(league_info->'games'->0->>'code')
+			where fl.league_key = l_league_key
+			and fl.tenant_id = l_tenant_id
+		);
+
 
 		CREATE TEMP TABLE TEMP_MARKET ON COMMIT DROP AS
 			select 
@@ -78,11 +88,12 @@ BEGIN
 				fmf.ask_price,
 					(case when (select (count(*)>0) from fsr_market_bids where order_id=fm.order_id 
 															and bid_price is not null) 
-															then ( select max(bid_price) 
-																from fsr_market_bids 
-																where order_id=fm.order_id 
-																and bid_price is not null) 
-															else null end )
+									then ( select max(bid_price) 
+											from fsr_market_bids 
+											where order_id=fm.order_id 
+											and bid_status = 'pending'::fb_status_enum
+											and bid_price is not null) 
+									else null end )
 				as best_bid,
 					(select count(*) from fsr_market_bids where order_id=fm.order_id 
 															and bid_price is not null 
@@ -93,6 +104,7 @@ BEGIN
 																then ( SELECT TO_CHAR(MAX(bid_at), 'MM-DD-YYYY HH24:MI TZ') AS max_offer_time 
 																FROM fsr_market_bids 
 																where order_id=fm.order_id 
+																and bid_status = 'pending'::fb_status_enum
 																and bid_price is not null) 
 																else NULL end ) 
 				as last_bid_at ,
@@ -104,7 +116,7 @@ BEGIN
 				as start_date,
 				TO_CHAR(fmf.end_date, 'MM-DD-YYYY HH24:MI TZ') 
 				as end_date,
-				TO_CHAR(fm.order_expiry, 'MM-DD-YYYY HH24:MI') 
+					TO_CHAR(fm.order_expiry, 'MM-DD-YYYY HH24:MI TZ')
 				as order_expiry,  
 					TO_CHAR(fm.created_at, 'MM-DD-YYYY HH24:MI TZ') 
 				as ordered_at ,

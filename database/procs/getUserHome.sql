@@ -56,10 +56,13 @@
 				(league_info->'games'->0->'leagues'->0->>'num_teams')::numeric as num_team  ,			
 				league_info->'games'->0->>'code' as game_code ,
 				league_info->'games'->0->>'url' as url ,
-				fs.settings as game_settings
+				fs.game_settings,
+				fl.league_settings
 			from fsr_leagues fl 
-			inner join fsr_game_settings fs on fs.tenant_id = fl.tenant_id
-											  and fs.game_code = lower(league_info->'games'->0->>'code')
+			--inner join fsr_game_settings fs on fs.tenant_id = fl.tenant_id
+										  -- and fs.game_code = lower(league_info->'games'->0->>'code')
+			inner join fsr_games fs on fs.tenant_id = fl.tenant_id
+									and lower(fs.game_info->>'code') = lower(league_info->'games'->0->>'code')
 			where fl.league_key = l_league_key
 			and fl.tenant_id = l_tenant_id
 			) t ) ;
