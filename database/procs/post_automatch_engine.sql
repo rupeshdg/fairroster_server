@@ -1,5 +1,5 @@
 DROP FUNCTION  IF EXISTS  post_automatch_engine;
---select post_automatch_engine('00000000-0000-0000-0000-000000000003','football','2025-05-19 00:01:00');
+--select post_automatch_engine('00000000-0000-0000-0000-000000000003','football','2025-05-25 00:01:00');
 CREATE OR REPLACE FUNCTION post_automatch_engine (
   in_user_id uuid,
   in_game TEXT default null,
@@ -22,7 +22,7 @@ DECLARE
 	l_tradedPlayerKey text;
 	l_rowCount numeric;
 	l_bidCount numeric;
-	l_tempTKey text;
+	l_teamKey text;
 	l_return_obj jsonb;
 	l_isErrMsg text ;
 	l_isError boolean := false;
@@ -139,15 +139,12 @@ BEGIN
 					where owner_id = l_bidWinnerId
 					and league_key = l_orderList.league_key
 					limit 1
+					RETURNING team_key INTO l_teamKey
 					;
-					
-					--
-					--update fsr_player player_info.team_key
-					--
-					l_tempTKey = '"' || team_key || '"';
-					raise notice 'team_key :%',l_tempTKey;
+				
+					raise notice 'l_teamKey : %',l_teamKey;
 
-					update fsr_player set  player_info = jsonb_set(player_info, '{team_key}',l_tempTKey)
+					update fsr_player set  player_info = jsonb_set(player_info, '{team_key}',to_jsonb(l_teamKey) )
 					where player_key = l_tradedPlayerKey
 					;
 
