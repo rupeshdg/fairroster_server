@@ -34,6 +34,7 @@
 					  inner join fsr_teams ft on ft.team_key = ftm.team_key
 					   where fu.user_id = in_user_id
 					   and fu.tenant_id = l_tenant_id
+					   and ft.league_key = l_league_key
 					); 
 		if ( not l_isError ) then 		
 
@@ -56,6 +57,11 @@
 				(league_info->'games'->0->'leagues'->0->>'num_teams')::numeric as num_team  ,			
 				league_info->'games'->0->>'code' as game_code ,
 				league_info->'games'->0->>'url' as url ,
+				( select ( role = 'manager'::league_role_enum)
+				  from fsr_league_users 
+				  where league_key = fl.league_key
+				  and tenant_id = fl.tenant_id
+				  and user_id = in_user_id ) as is_commissioner,
 				fs.game_settings,
 				fl.league_settings
 			from fsr_leagues fl 
@@ -100,9 +106,14 @@
 				null as borrow_cost
 			from fsr_roster fr
 			inner join fsr_user fu on fu.user_id = fr.owner_id
-			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
-			inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
-			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			inner join fsr_player fp on fp.player_key = fr.player_key 
+										and fp.league_key = fr.league_key
+			inner join fsr_player_stats fs on fs.player_key = fp.player_key 
+											and fs.league_key = fr.league_key 
+											and fs.tenant_id = fu.tenant_id
+			inner join fsr_teams ft on ft.team_key = fr.team_key 
+										and ft.league_key = fr.league_key 
+										and ft.tenant_id = fu.tenant_id
 			left join fsr_repo_roster frr on frr.owner_id = fr.owner_id 
 											and frr.player_key = fr.player_key 
 											and frr.is_lended

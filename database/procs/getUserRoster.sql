@@ -133,9 +133,14 @@ BEGIN
 				null as borrow_cost
 			from fsr_roster fr
 			inner join fsr_user fu on fu.user_id = fr.owner_id
-			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
-			inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
-			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			inner join fsr_player fp on fp.player_key = fr.player_key 
+										and fp.league_key = fr.league_key
+			inner join fsr_player_stats fs on fs.player_key = fp.player_key 
+											 and fs.league_key = fp.league_key 
+											 and fs.tenant_id = fu.tenant_id
+			inner join fsr_teams ft on ft.team_key = fr.team_key 
+									and ft.league_key = fr.league_key 
+									and ft.tenant_id = fu.tenant_id
 			left join fsr_repo_roster frr on frr.owner_id = fr.owner_id 
 											and frr.player_key = fr.player_key 
 											and frr.is_lended
@@ -176,9 +181,14 @@ BEGIN
 				null as borrow_cost
 			from fsr_repo_roster fr
 			inner join fsr_user fu on fu.user_id = fr.owner_id
-			inner join fsr_player fp on fp.player_key = fr.player_key and fp.league_key = fr.league_key
-			inner join fsr_player_stats fs on fs.player_key = fp.player_key and fp.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
-			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key and fu.tenant_id = fs.tenant_id
+			inner join fsr_player fp on fp.player_key = fr.player_key 
+										and fp.league_key = fr.league_key
+			inner join fsr_player_stats fs on fs.player_key = fp.player_key 
+											 and fs.league_key = fp.league_key 
+											 and fs.tenant_id = fu.tenant_id
+			inner join fsr_teams ft on ft.team_key = fr.team_key 
+									and ft.league_key = fr.league_key 
+									and ft.tenant_id = fu.tenant_id
 			where fr.owner_id = in_user_id
 			and fr.league_key = l_league_key
 			and fr.team_key = l_team_key
