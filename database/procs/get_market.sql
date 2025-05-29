@@ -98,7 +98,9 @@ BEGIN
 									else null end )
 				as best_bid,
 					(select count(*) from fsr_market_bids where order_id=fm.order_id 
-															and bid_price is not null 
+															and (case when fm.market_type = 'cash'::market_type_enum 
+																	then bid_price is not null 
+																else true end )
 															and bid_status = 'pending'::fb_status_enum ) 
 				as bid_count,
 					(case when (select (count(*)>0) from fsr_market_bids where order_id=fm.order_id 

@@ -65,6 +65,7 @@ BEGIN
 			select 
 				fm.order_id,
 				fm.order_type,
+				fm.market_type,
 				fm.orderby_type,
 				ft.team_abbr as player_team_abbr,
 				fp.player_name,
@@ -111,7 +112,36 @@ BEGIN
 					ft.team_abbr as bidder_team, 
 					fmb.bid_price,
 					TO_CHAR(fmb.bid_at, 'MM-DD-YYYY HH24:MI TZ') as bid_at,
-					(fmb.bidder_id=in_user_id)  as is_my_bid		
+					(fmb.bidder_id=in_user_id)  as is_my_bid,
+					( 
+						select jsonb_agg(tt) from ( 	
+							select 
+							fp.id as player_id,
+							fp.player_key, 
+							fp.player_name as name, 
+							fp.team_abbr as player_team, 
+							(fp.player_info->>'editorial_team_full_name')::text as player_team_full,
+							fp.position,	
+							fs.player_points as points,
+							(fp.player_info->>'position_type')::text as position_type,
+							(fp.player_info->>'url')::text as player_profile_url,
+							(fp.player_info->>'primary_position')::text as primary_position ,
+							(fp.player_info->'headshot'->>'url') as headshots,
+							(fp.player_info->>'uniform_number')::text as uniform_number		
+						from fsr_player fp
+						inner join fsr_player_stats fs on fs.player_key = fp.player_key 
+											and fs.league_key = fp.league_key 
+											and fs.tenant_id = fp.tenant_id
+						where fp.id = ANY (
+											SELECT jsonb_array_elements_text(bid_info->'player_list')::int
+											FROM fsr_market_bids
+											WHERE order_id = fmb.order_id
+											and bid_id = fmb.bid_id
+										)
+						and fp.league_key = l_league_key
+						and fp.tenant_id = l_tenant_id 
+						) tt ) 
+					as player_list	
 				from fsr_market_bids fmb
 				inner join fsr_user fu on fu.user_id = fmb.bidder_id		
 				inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid
