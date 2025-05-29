@@ -22,6 +22,8 @@ CREATE TYPE trade_status_enum AS ENUM ('executed', 'canceled','deleted', 'rolled
 
 
 CREATE TYPE bid_dir_enum AS ENUM ('up', 'down', 'at');
+CREATE TYPE market_type_enum AS ENUM ('cash', 'player');
+
 -- this safe 
 --ALTER TYPE your_enum_type ADD VALUE 'new_value';
 /*
@@ -133,6 +135,8 @@ CREATE TABLE fsr_games (
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (game_key, tenant_id)
 );
+
+update fsr_games set game_settings = '{"player_limit": 15, "player_order": ["QB", "WR", "RB", "TE", "K", "DEF"]}';
 
 -- fsr_leagues
 DROP TABLE IF EXISTS fsr_leagues;
@@ -306,12 +310,14 @@ CREATE TABLE fsr_market (
     orderby_id UUID not null ,
     orderby_type orderby_type_enum not null,
 	order_type order_type_enum not null,
+    market_type market_type_enum not null default 'cash' ,
     order_status order_status_enum not null,
 	order_expiry TIMESTAMPTZ not null,
 	order_info jsonb,
 	created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
+--alter table fsr_market add column market_type market_type_enum not null default 'cash'::market_type_enum
 
 DROP TABLE IF EXISTS fsr_market_offers;
 CREATE TABLE fsr_market_offers (

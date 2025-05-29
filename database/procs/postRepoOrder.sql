@@ -130,7 +130,7 @@ BEGIN
 		--
 		--Update roster to show player on market.
 		--
-		update fsr_roster set is_on_market=true
+		update fsr_roster set is_on_market=true, updated_at=now()
 		where owner_id = in_order_by
 		and player_key = in_player_key
 		;

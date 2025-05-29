@@ -73,7 +73,7 @@ BEGIN
                     and fmb.bid_status = 'pending'::fb_status_enum
                 ) 
             ) then 
-                update fsr_market_bids fmb set bid_status='canceled'::fb_status_enum
+                update fsr_market_bids fmb set bid_status='canceled'::fb_status_enum, updated_at=now()
                 from fsr_market_offers fmf
                 where fmf.order_id = in_order_id
                 and fmf.offer_status = 'pending'::fb_status_enum
@@ -85,7 +85,7 @@ BEGIN
         --
         --Pull from the market
         --
-            update fsr_market fm set order_status='canceled'::order_status_enum
+            update fsr_market fm set order_status='canceled'::order_status_enum, updated_at=now()
             from fsr_market_offers fmf
             where fm.order_id = in_order_id
             and fmf.offer_status = 'pending'::fb_status_enum
@@ -97,7 +97,7 @@ BEGIN
         --
         -- update roster
         --        
-            update fsr_roster fr set is_on_market=false 
+            update fsr_roster fr set is_on_market=false , updated_at=now()
             from fsr_market_offers fmf
             where fmf.order_id = in_order_id
             and fmf.offer_status = 'pending'::fb_status_enum
@@ -109,7 +109,7 @@ BEGIN
         --
         --Cancel Offer
         --
-            update fsr_market_offers set offer_status='canceled'::fb_status_enum
+            update fsr_market_offers set offer_status='canceled'::fb_status_enum, updated_at=now()
             where order_id = in_order_id
             and offer_status = 'pending'::fb_status_enum
             and offer_player_key = in_player_key

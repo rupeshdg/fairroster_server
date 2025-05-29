@@ -37,6 +37,7 @@ BEGIN
 				  inner join fsr_teams ft on ft.team_key = ftm.team_key
 				   where fu.user_id = in_user_id
 				   and fu.tenant_id = l_tenant_id
+				   and ft.league_key = l_league_key
 				); 
 		
 	if ( not l_isError ) then 
@@ -78,6 +79,7 @@ BEGIN
 			select 
 				fm.order_id,
 				fm.order_type,
+				fm.market_type,
 				fm.orderby_type,
 				fm.orderby_id,
 				fm.order_status,
@@ -121,7 +123,8 @@ BEGIN
 					TO_CHAR(fm.created_at, 'MM-DD-YYYY HH24:MI TZ') 
 				as ordered_at ,
 				(l_myTeamId = ft.id)::boolean is_on_team,
-				'{}'::jsonb as player_info
+				'{}'::jsonb as player_info,
+				'{}'::jsonb as player_list
 			from fsr_market fm 
 			inner join fsr_market_offers fmf on fmf.order_id = fm.order_id
 			inner join fsr_teams ft on ft.id = fmf.player_fsrteam_id
@@ -138,7 +141,7 @@ BEGIN
 			;
 		
 		
-			update TEMP_MARKET tx set player_info = ( select row_to_json(ttt) from ( 	select 
+			update TEMP_MARKET tx set player_info = ( select row_to_json(t) from ( 	select 
 					(case when tx.is_on_team then false else true end) as is_accepting_bid ,
 					tx.is_on_team,
 					true as is_on_market,
@@ -159,8 +162,36 @@ BEGIN
 				where fp.id = tx.player_id
 				and fp.league_key = l_league_key
 				and fp.tenant_id = l_tenant_id 
-				) ttt );
-		
+				) t );
+
+			update TEMP_MARKET tx set player_list = ( select jsonb_agg(tt) from ( 	select 
+					(case when tx.is_on_team then false else true end) as is_accepting_bid ,
+					tx.is_on_team,
+					true as is_on_market,
+					tx.player_id,
+					fp.player_key, 
+					fp.player_name as name, 
+					fp.team_abbr as player_team, 
+					(fp.player_info->>'editorial_team_full_name')::text as player_team_full,
+					fp.position,	
+					fs.player_points as points,
+					(fp.player_info->>'position_type')::text as position_type,
+					(fp.player_info->>'url')::text as player_profile_url,
+					(fp.player_info->>'primary_position')::text as primary_position ,
+					(fp.player_info->'headshot'->>'url') as headshots,
+					(fp.player_info->>'uniform_number')::text as uniform_number		
+				from fsr_player fp
+				inner join fsr_player_stats fs on fs.player_key = fp.player_key and fs.league_key = fp.league_key and fs.tenant_id = fp.tenant_id
+				where tx.market_type = 'player'::market_type_enum
+				AND fp.id = ANY (
+									SELECT jsonb_array_elements_text(offer_info->'player_list')::int
+									FROM fsr_market_offers
+									WHERE order_id = tx.order_id
+								)
+				and fp.league_key = l_league_key
+				and fp.tenant_id = l_tenant_id 
+				) tt );
+
 		l_market_list = ( select jsonb_agg(t) from ( select * from TEMP_MARKET ) t );
 		
 		l_return_obj = ( select row_to_json(x) from (

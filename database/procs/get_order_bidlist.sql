@@ -41,6 +41,7 @@ BEGIN
 	  inner join fsr_teams ft on ft.team_key = ftm.team_key
 	  where fu.user_id = in_user_id
 	  and fu.tenant_id = l_tenant_id
+	  and ft.league_key = l_league_key
 	;
 			
 	if ( not l_isError ) then 
