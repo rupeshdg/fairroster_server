@@ -116,6 +116,7 @@ BEGIN
 					( 
 						select jsonb_agg(tt) from ( 	
 							select 
+							true as is_on_bid,
 							fp.id as player_id,
 							fp.player_key, 
 							fp.player_name as name, 

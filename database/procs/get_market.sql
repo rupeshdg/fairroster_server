@@ -169,7 +169,7 @@ BEGIN
 			update TEMP_MARKET tx set player_list = ( select jsonb_agg(tt) from ( 	select 
 					(case when tx.is_on_team then false else true end) as is_accepting_bid ,
 					tx.is_on_team,
-					true as is_on_market,
+					true as is_on_offer,
 					fp.id as player_id,
 					fp.player_key, 
 					fp.player_name as name, 
