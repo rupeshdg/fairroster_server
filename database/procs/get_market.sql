@@ -126,7 +126,8 @@ BEGIN
 				as ordered_at ,
 				(l_myTeamId = ft.id)::boolean is_on_team,
 				'{}'::jsonb as player_info,
-				'{}'::jsonb as player_list
+				'{}'::jsonb as player_list,
+				'{}'::jsonb as bid_player_list
 			from fsr_market fm 
 			inner join fsr_market_offers fmf on fmf.order_id = fm.order_id
 			inner join fsr_teams ft on ft.id = fmf.player_fsrteam_id
@@ -193,6 +194,36 @@ BEGIN
 				and fp.league_key = l_league_key
 				and fp.tenant_id = l_tenant_id 
 				) tt );
+
+				update TEMP_MARKET tx set bid_player_list = ( 
+						select jsonb_agg(tt) from ( 	
+							select 
+							true as is_on_bid,
+							fp.id as player_id,
+							fp.player_key, 
+							fp.player_name as name, 
+							fp.team_abbr as player_team, 
+							(fp.player_info->>'editorial_team_full_name')::text as player_team_full,
+							fp.position,	
+							fs.player_points as points,
+							(fp.player_info->>'position_type')::text as position_type,
+							(fp.player_info->>'url')::text as player_profile_url,
+							(fp.player_info->>'primary_position')::text as primary_position ,
+							(fp.player_info->'headshot'->>'url') as headshots,
+							(fp.player_info->>'uniform_number')::text as uniform_number		
+						from fsr_player fp
+						inner join fsr_player_stats fs on fs.player_key = fp.player_key 
+											and fs.league_key = fp.league_key 
+											and fs.tenant_id = fp.tenant_id
+						where fp.id = ANY (
+											SELECT jsonb_array_elements_text(bid_info->'player_list')::int
+											FROM fsr_market_bids
+											WHERE order_id = tx.order_id
+											order by bid_at desc limit 1
+										)										
+						and fp.league_key = l_league_key
+						and fp.tenant_id = l_tenant_id 
+						) tt ) ;
 
 		l_market_list = ( select jsonb_agg(t) from ( select * from TEMP_MARKET ) t );
 		

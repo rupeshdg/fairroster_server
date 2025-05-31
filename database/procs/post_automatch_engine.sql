@@ -43,7 +43,7 @@ BEGIN
 	
 	if ( not l_isError ) then 
 		CREATE TEMP TABLE temp_orders ON COMMIT DROP AS
-				select tenant_id, league_key, order_id, order_type, orderby_type 
+				select tenant_id, league_key, order_id, order_type, market_type, orderby_type 
 				from fsr_market 
 				where order_status = 'open'::order_status_enum
 				and order_expiry < l_expiryDts
@@ -63,7 +63,7 @@ BEGIN
 	
 	if ( not l_isError ) then 
 		
-		FOR l_orderList IN SELECT tenant_id, league_key, order_id, order_type FROM temp_orders  LOOP
+		FOR l_orderList IN SELECT tenant_id, league_key, order_id, order_type, market_type FROM temp_orders  LOOP
 			RAISE NOTICE 'Processing order: % ', l_orderList.order_id;
 			
 			l_bidCount = ( select count(fmb.*) from fsr_market_bids fmb

@@ -99,9 +99,16 @@ BEGIN
         --        
             update fsr_roster fr set is_on_market=false , updated_at=now()
             from fsr_market_offers fmf
+            inner join fsr_market fm on fm.order_id = fmf.order_id
             where fmf.order_id = in_order_id
             and fmf.offer_status = 'pending'::fb_status_enum
-            and fmf.offer_player_key = in_player_key 
+            and case when fm.market_type = 'cash'::market_type_enum then (fmf.offer_player_key = in_player_key)
+                          else fmf.offer_player_key in (
+                            select player_key from fsr_player
+                            where id = ANY (
+                                SELECT jsonb_array_elements_text(fmf.offer_info->'player_list')::int
+                              )
+                            ) end
             and fr.owner_id = fmf.offered_by
         ;
         
