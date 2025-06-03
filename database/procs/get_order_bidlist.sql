@@ -64,6 +64,7 @@ BEGIN
 		CREATE TEMP TABLE TEMP_ORDER ON COMMIT DROP AS
 			select 
 				fm.order_id,
+				fmf.offer_id,
 				fm.order_type,
 				fm.market_type,
 				fm.orderby_type,
@@ -87,6 +88,7 @@ BEGIN
 				(select count(*) from fsr_market_bids where order_id=fm.order_id and bid_price is not null) 
 				as bid_count,
 				(l_myTeamId = ft.id)::boolean is_on_team,
+				(order_expiry < now() ) as is_expired,
 				'{}'::jsonb as bid_list
 			from fsr_market fm 
 			inner join fsr_market_offers fmf on fmf.order_id = fm.order_id
