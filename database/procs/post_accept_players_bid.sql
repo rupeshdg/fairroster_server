@@ -168,7 +168,7 @@ BEGIN
 				select 	l_playerList.offeredby_id, 
 						ft.team_key, 
 						l_leagueKey,
-						 l_playerList.bid_player_key,
+						l_playerList.bid_player_key,
 						true,
 						l_playerList.bidder_id,
 						( select start_date from fsr_market_offers where offer_id = in_offer_id ),
@@ -184,7 +184,7 @@ BEGIN
 											team_key,
 											league_key,
 											player_key,
-											is_borrowed,
+											is_lended,
 											lended_to,
 											start_date,
 											return_date
@@ -249,7 +249,7 @@ BEGIN
 											team_key,
 											league_key,
 											player_key,
-											is_lended,
+											is_borrowed,
 											borrowed_from,
 											start_date,
 											return_date
