@@ -114,6 +114,31 @@ BEGIN
 		select in_order_id ,in_offer_id, in_bid_id, true, 'executed'::trade_status_enum
 		RETURNING trade_id INTO l_Tradeid;
 	
+		--
+		--drop player from bidder roster if any
+		--Mark those as free agent on fsr_player 
+		--				
+		delete from fsr_roster 
+		where owner_id = l_bidWinnerId
+		and player_key in ( 
+			select player_key from fsr_player 
+			where id = ANY (
+							SELECT jsonb_array_elements_text(bid_info->'drop_player_list')::int
+							FROM fsr_market_bids
+							WHERE order_id = in_order_id
+							and bid_id = in_bid_id
+							)
+		);
+		
+		update fsr_player set is_on_roster = false
+		where id = ANY (
+						SELECT jsonb_array_elements_text(bid_info->'drop_player_list')::int
+						FROM fsr_market_bids
+						WHERE order_id = in_order_id
+						and bid_id = in_bid_id
+						)
+		;
+
 		--Switch Players team
 		--update roster
 		-- drop from bidder & add to offer team
@@ -155,6 +180,8 @@ BEGIN
 				and player_key = l_playerList.bid_player_key
 				and league_key = l_leagueKey
 				;
+
+
 
 				insert into fsr_repo_roster  ( owner_id, 
 											team_key,
@@ -294,8 +321,8 @@ BEGIN
 				;
 			end if;
 		END LOOP;
-				
 
+		
 		l_return_obj = ( select row_to_json(x) from (
 						select 'success' as status,
 							  l_tradeId as trade_id,

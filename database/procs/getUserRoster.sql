@@ -216,15 +216,47 @@ BEGIN
 		update temp_roster tp set 	borrow_cost=fmb.bid_price,
 											order_id = fmf.order_id,
 											order_type = fm.order_type
-				from fsr_market_offers fmf 
-				inner join fsr_market_bids fmb on fmb.order_id = fmf.order_id
-											and fmb.bid_status = 'accepted'::fb_status_enum
-				inner join fsr_market fm on fm.order_id = fmf.order_id
-											and fm.order_status = 'closed'::order_status_enum
-				where fmf.offer_player_key = tp.player_key
-				and fmf.offer_status = 'accepted'::fb_status_enum
-				and tp.is_borrowed 
-				;
+		from fsr_market_offers fmf 
+		inner join fsr_market_bids fmb on fmb.order_id = fmf.order_id
+									and fmb.bid_status = 'accepted'::fb_status_enum
+		inner join fsr_market fm on fm.order_id = fmf.order_id
+									and fm.order_status = 'closed'::order_status_enum
+		where fmf.offer_player_key = tp.player_key
+		and fmf.offer_status = 'accepted'::fb_status_enum
+		and fm.market_type = 'cash'::market_type_enum
+		and tp.is_borrowed 
+		;
+
+		UPDATE temp_roster tp SET borrow_cost = sub.bid_price,
+			order_id = sub.order_id,
+			order_type = sub.order_type
+		FROM (
+		SELECT 
+			fmb.bid_price,
+			fmb.bid_id,
+			fmb.order_id,
+			fm.order_type,
+			fp.player_key
+		FROM fsr_market_offers fmf 
+		INNER JOIN fsr_market_bids fmb 
+			ON fmb.order_id = fmf.order_id
+			AND fmb.bid_status = 'accepted'::fb_status_enum
+		INNER JOIN fsr_market fm 
+			ON fm.order_id = fmf.order_id
+			AND fm.order_status = 'closed'::order_status_enum
+		INNER JOIN fsr_player fp 
+			ON fp.id = ANY (
+			SELECT jsonb_array_elements_text(bid_info->'player_list')::int
+			FROM fsr_market_bids
+			WHERE order_id = fmb.order_id AND bid_id = fmb.bid_id
+			)
+		WHERE fmf.offer_status = 'accepted'::fb_status_enum
+			AND fm.market_type = 'player'::market_type_enum
+		) AS sub
+		WHERE tp.player_key = sub.player_key
+		AND tp.is_borrowed
+		;
+
 
 		l_player_list= ( select jsonb_agg(ttt) from ( select * from temp_roster ) ttt );
 		

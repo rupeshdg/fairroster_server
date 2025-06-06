@@ -1,5 +1,5 @@
 DROP FUNCTION  IF EXISTS  post_automatch_engine;
---select post_automatch_engine('00000000-0000-0000-0000-000000000003','football','2025-05-26 00:01:00');
+-- select post_automatch_engine('00000000-0000-0000-0000-000000000003','football','2025-06-05 00:01:00');
 CREATE OR REPLACE FUNCTION post_automatch_engine (
   in_user_id uuid,
   in_game TEXT default null,
@@ -123,6 +123,31 @@ BEGIN
 			and fmf.offer_status = l_bfStatus::fb_status_enum
 			;
 			
+			--
+			--drop player from bidder roster if any
+			--Mark those as free agent on fsr_player 
+			--				
+			delete from fsr_roster 
+			where owner_id = l_bidWinnerId
+			and player_key in ( 
+				select player_key from fsr_player 
+				where id = ANY (
+								SELECT jsonb_array_elements_text(bid_info->'drop_player_list')::int
+								FROM fsr_market_bids
+								WHERE order_id = l_orderList.order_id
+								and bid_id = l_acceptedBid
+								)
+			);
+		
+			update fsr_player set is_on_roster = false
+			where id = ANY (
+							SELECT jsonb_array_elements_text(bid_info->'drop_player_list')::int
+							FROM fsr_market_bids
+							WHERE order_id = l_orderList.order_id
+							and bid_id = l_acceptedBid
+							)
+			;
+
 			if ( l_orderStatus = 'closed' ) then
 				insert into fsr_trades ( order_id, offer_id, bid_id, is_automatch, trade_status )
 				select l_orderList.order_id ,l_acceptedOfferId, l_acceptedBid, true, 'executed'::trade_status_enum

@@ -7,7 +7,8 @@ CREATE OR REPLACE FUNCTION post_player_bid (
   in_player_list int[],
   in_player_fsrteam_id int,
   in_order_type text,
-  in_market_type text
+  in_market_type text,
+  drop_player_list int[] default null
 )
 RETURNS JSONB AS $$
 DECLARE	
@@ -90,6 +91,17 @@ BEGIN
                 )
 		RETURNING bid_id INTO l_bid_id
 		;
+
+		if ( drop_player_list is not null and (array_length(drop_player_list, 1) > 0 ) ) then
+			UPDATE fsr_market_bids
+				SET bid_info = jsonb_set(
+				COALESCE(bid_info, '{}'),  -- handle null bid_info
+				'{drop_player_list}',
+				to_jsonb(drop_player_list),
+				true  -- create key if it doesn't exist
+				)
+				WHERE bid_id = l_bid_id;
+		end if;
 
 		l_return_obj = ( select row_to_json(x) from (
 						select 'success' as status ,

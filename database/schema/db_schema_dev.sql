@@ -158,7 +158,8 @@ update fsr_leagues set league_settings = '{
                         "rapid_order": true,
                         "order_on_market": "1 day",
                         "rapid_order_on_market": "30 min",
-                        "order_expiry_time": "23:59"
+                        "order_expiry_time": "23:59",
+                        "player_limit": 15
 }'::jsonb;
 
 CREATE TABLE fsr_league_users (
@@ -209,10 +210,12 @@ CREATE TABLE fsr_player (
     player_name TEXT,
 	team_abbr text,
 	position text,
+    is_on_roster BOOLEAN DEFAULT true,
 	player_status player_status_enum not null,
 	player_info jsonb, --includes meta	
 	UNIQUE (player_key, league_key, tenant_id)
 );
+alter table fsr_player add column is_on_roster boolean default true;
 
 DROP TABLE IF EXISTS fsr_player_stats;
 CREATE TABLE fsr_player_stats (

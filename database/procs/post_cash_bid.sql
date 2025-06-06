@@ -1,12 +1,14 @@
 DROP FUNCTION  IF EXISTS  post_cash_bid;
---select post_cash_bid('00000000-0000-0000-0000-000000000101',20, 268, 34, 'outright', 40);
+-- select post_cash_bid('00000000-0000-0000-0000-000000000101',31, 176, 34, 'outright', 33,ARRAY[208]::int[]);
+
 CREATE OR REPLACE FUNCTION post_cash_bid (
   in_user_id uuid,
   in_order_id int,
   in_player_id int,
   in_player_fsrteam_id int,
   in_order_type text,
-  in_bid_price numeric   
+  in_bid_price numeric ,
+  drop_player_list int[] default null  
 )
 RETURNS JSONB AS $$
 DECLARE	
@@ -101,6 +103,21 @@ BEGIN
 					'pending'::fb_status_enum )
 		RETURNING bid_id INTO l_bid_id
 		;
+		
+		
+		if ( drop_player_list is not null and (array_length(drop_player_list, 1) > 0 ) ) then
+		--raise notice 'drop_player_list :%',drop_player_list;
+		--raise notice 'drop_player_list :%',(array_length(drop_player_list, 1));
+		
+			UPDATE fsr_market_bids
+				SET bid_info = jsonb_set(
+				COALESCE(bid_info, '{}'),  -- handle null bid_info
+				'{drop_player_list}',
+				to_jsonb(drop_player_list),
+				true  -- create key if it doesn't exist
+				)
+				WHERE bid_id = l_bid_id;
+		end if;
 
 		l_return_obj = ( select row_to_json(x) from (
 						select 'success' as status ,
