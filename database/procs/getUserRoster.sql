@@ -130,7 +130,8 @@ BEGIN
 				null as return_date,
 				null as order_id,
 				null as order_type,
-				null as borrow_cost
+				null as borrow_cost,
+				null as player_stats
 			from fsr_roster fr
 			inner join fsr_user fu on fu.user_id = fr.owner_id
 			inner join fsr_player fp on fp.player_key = fr.player_key 
@@ -178,7 +179,8 @@ BEGIN
 				TO_CHAR(fr.return_date, 'MM-DD-YYYY HH24:MI TZ') as return_date,
 				null as order_id,
 				null as order_type,
-				null as borrow_cost
+				null as borrow_cost,
+				null as player_stats
 			from fsr_repo_roster fr
 			inner join fsr_user fu on fu.user_id = fr.owner_id
 			inner join fsr_player fp on fp.player_key = fr.player_key 
@@ -257,6 +259,24 @@ BEGIN
 		AND tp.is_borrowed
 		;
 
+		UPDATE temp_roster tp SET player_stats = ( select jsonb_agg(ttx) from (
+			SELECT 	
+			sc.stat_id::int,
+			case when sc.stat_name like 'Pass%' then 'Passing'
+				when sc.stat_name like 'Int%' then 'Passing'
+				when sc.stat_name like 'Rush%' then 'Rushing'
+				when sc.stat_name like 'Rec%' then 'Receving'
+				when sc.stat_name like 'Fum%' then 'Fum'
+				else 'Misc' end as display_category,
+			sc.stat_name,
+			case when sc.stat_abbr='Target' then 'Trgt' else sc.stat_abbr end as stat_abbr,
+			(stat_elem->'stat'->>'value')::int AS stat_value 
+			FROM fsr_player_stats fps
+			JOIN LATERAL jsonb_array_elements(fps.stats->'player_stats') AS stat_elem ON TRUE
+			JOIN fsr_stat_category sc 
+			ON sc.stat_id = (stat_elem->'stat'->>'stat_id')::int
+			WHERE fps.player_key = tp.player_key
+		) ttx );
 
 		l_player_list= ( select jsonb_agg(ttt) from ( select * from temp_roster ) ttt );
 		

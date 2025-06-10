@@ -137,6 +137,7 @@ CREATE TABLE fsr_games (
 );
 
 update fsr_games set game_settings = '{"player_limit": 15, "player_order": ["QB", "WR", "RB", "TE", "K", "DEF"]}';
+update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Passing":["Yds","TD","Int"]}, {"Rushing":["Att","Tds","TD"]}, {"Receiving":["Rec","Yds","TD"]}, {"Misc":["2Pt","Trgt"]}, {"Fum":["Fum"]}] }';
 
 -- fsr_leagues
 DROP TABLE IF EXISTS fsr_leagues;
@@ -226,9 +227,10 @@ CREATE TABLE fsr_player_stats (
 	league_key TEXT not null ,		
     player_points numeric,    
 	player_rank numeric,    	
-	player_stats jsonb, --includes stats
+	stats jsonb, --includes stats
 	UNIQUE (player_key, league_key, tenant_id, season)
 );
+alter table fsr_player_stats rename column player_stats to stats;
 
 DROP TABLE IF EXISTS fsr_stat_category;
 CREATE TABLE fsr_stat_category (
