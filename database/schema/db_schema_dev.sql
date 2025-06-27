@@ -136,6 +136,13 @@ CREATE TABLE fsr_games (
     PRIMARY KEY (game_key, tenant_id)
 );
 
+--Manuel Setup
+--  Player Order per game code 
+--  PLayer Stats per game code
+--  Team abbr per league
+--  league_setting
+--
+--
 update fsr_games set game_settings = '{"player_limit": 15, "player_order": ["QB", "WR", "RB", "TE", "K", "DEF"]}'
 where game_info->>'code' = 'nfl';
 update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Passing":["Yds","TD","Int"]}, {"Rushing":["Att","Tds","TD"]}, {"Receiving":["Rec","Yds","TD"]}, {"Misc":["2Pt","Trgt"]}, {"Fum":["Fum"]}] }'
@@ -146,6 +153,23 @@ where game_info->>'code' = 'mlb';
 update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Batting":["H/AB","R","1B","2B","3B","HR","RBI","SB","BB","HBP"]}, {"Pitching":["OUT","K","IP","W","SV","H","ER","BB"]} ]}'
 where game_info->>'code' = 'mlb';
 
+update fsr_leagues set league_settings = '{
+                        "rapid_order": true,
+                        "order_on_market": "1 day",
+                        "rapid_order_on_market": "30 min",
+                        "order_expiry_time": "23:59",
+                        "player_limit": 15
+}'::jsonb
+where league_key='458.l.10004';
+
+update fsr_leagues set league_settings = '{
+                        "rapid_order": true,
+                        "order_on_market": "1 day",
+                        "rapid_order_on_market": "30 min",
+                        "order_expiry_time": "23:59",
+                        "player_limit": 26
+                }'::jsonb
+where league_key='458.l.10004';
 
 -- fsr_leagues
 DROP TABLE IF EXISTS fsr_leagues;
@@ -163,13 +187,6 @@ CREATE TABLE fsr_leagues (
   unique (league_key, tenant_id)
 );
 
-update fsr_leagues set league_settings = '{
-                        "rapid_order": true,
-                        "order_on_market": "1 day",
-                        "rapid_order_on_market": "30 min",
-                        "order_expiry_time": "23:59",
-                        "player_limit": 15
-}'::jsonb;
 
 CREATE TABLE fsr_league_users (
   id SERIAL PRIMARY KEY,
