@@ -136,8 +136,16 @@ CREATE TABLE fsr_games (
     PRIMARY KEY (game_key, tenant_id)
 );
 
-update fsr_games set game_settings = '{"player_limit": 15, "player_order": ["QB", "WR", "RB", "TE", "K", "DEF"]}';
-update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Passing":["Yds","TD","Int"]}, {"Rushing":["Att","Tds","TD"]}, {"Receiving":["Rec","Yds","TD"]}, {"Misc":["2Pt","Trgt"]}, {"Fum":["Fum"]}] }';
+update fsr_games set game_settings = '{"player_limit": 15, "player_order": ["QB", "WR", "RB", "TE", "K", "DEF"]}'
+where game_info->>'code' = 'nfl';
+update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Passing":["Yds","TD","Int"]}, {"Rushing":["Att","Tds","TD"]}, {"Receiving":["Rec","Yds","TD"]}, {"Misc":["2Pt","Trgt"]}, {"Fum":["Fum"]}] }'
+where game_info->>'code' = 'nfl';
+
+update fsr_games set game_settings = '{"player_limit": 26, "player_order": ["C", "RP", "SP", "1B", "2B", "3B","OF","SS","Util"]}'
+where game_info->>'code' = 'mlb';
+update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Batting":["H/AB","R","1B","2B","3B","HR","RBI","SB","BB","HBP"]}, {"Pitching":["OUT","K","IP","W","SV","H","ER","BB"]} ]}'
+where game_info->>'code' = 'mlb';
+
 
 -- fsr_leagues
 DROP TABLE IF EXISTS fsr_leagues;
@@ -235,7 +243,6 @@ alter table fsr_player_stats rename column player_stats to stats;
 DROP TABLE IF EXISTS fsr_stat_category;
 CREATE TABLE fsr_stat_category (
     id SERIAL PRIMARY KEY,
-    league_key TEXT not null ,		
 	game_code TEXT not null ,
     tenant_id UUID NOT NULL,	
     stat_id numeric not null,     
@@ -245,7 +252,7 @@ CREATE TABLE fsr_stat_category (
 	stat_info jsonb , 	
 	UNIQUE (league_key, tenant_id, game_code, stat_id)
 );
-
+alter table fsr_stat_category drop column league_key;
 
 -- fsr_roster
 DROP TABLE IF EXISTS fsr_roster;

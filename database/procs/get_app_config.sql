@@ -1,5 +1,5 @@
 	DROP FUNCTION  IF EXISTS  get_app_config;
-	-- select get_app_config('yahoo','00000000-0000-0000-0000-000000000101','football');
+	-- select get_app_config('yahoo','00000000-0000-0000-0000-000000000101','baseball');
 	CREATE OR REPLACE FUNCTION get_app_config (
 	  in_tenant_code text,
 	  in_user_id uuid,

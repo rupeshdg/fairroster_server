@@ -1,5 +1,6 @@
 DROP FUNCTION  IF EXISTS  getUserRoster;
 --select getUserRoster('yahoo','00000000-0000-0000-0000-000000000101','football');
+--select getUserRoster('yahoo','00000000-0000-0000-0000-000000000105','baseball');
 CREATE OR REPLACE FUNCTION getUserRoster (
   in_tenant_code text,
   in_user_id uuid,
@@ -9,6 +10,7 @@ RETURNS JSONB AS $$
 DECLARE
 	l_tenant_id UUID;
 	l_league_key text;
+	l_game_code text;
 	l_team_key text;
 	l_team_mgr text;
 	l_league_mgr text;
@@ -20,12 +22,16 @@ DECLARE
 BEGIN
 
 	l_tenant_id = ( select tenant_id from fsr_tenant where code = in_tenant_code);	
-	l_league_key = ( select lu.league_key from fsr_league_users lu 
-						inner join fsr_leagues fl on fl.league_key = lu.league_key
-						where lu.user_id = 	in_user_id
-						and fl.league_status='active'
-						and lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
-					);
+		
+	--Handle multi league, multi game approuch
+	select lu.league_key , lower((fl.league_info->'games'->0->>'code')::text) 
+			into l_league_key , l_game_code
+		from fsr_league_users lu 
+							inner join fsr_leagues fl on fl.league_key = lu.league_key
+							where lu.user_id = 	in_user_id
+							and fl.league_status='active'
+							and lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
+		;
 	raise notice 'l_league_key %', l_league_key;
 	if ( l_league_key is null ) then
 		l_isError = true;
@@ -260,22 +266,27 @@ BEGIN
 		;
 
 		UPDATE temp_roster tp SET player_stats = ( select jsonb_agg(ttx) from (
-			SELECT 	
-			sc.stat_id::int,
+		SELECT 	
+		sc.stat_id::int,
+		case when sc.game_code = 'nfl' then 
 			case when sc.stat_name like 'Pass%' then 'Passing'
 				when sc.stat_name like 'Int%' then 'Passing'
 				when sc.stat_name like 'Rush%' then 'Rushing'
 				when sc.stat_name like 'Rec%' then 'Receving'
 				when sc.stat_name like 'Fum%' then 'Fum'
-				else 'Misc' end as display_category,
-			sc.stat_name,
-			case when sc.stat_abbr='Target' then 'Trgt' else sc.stat_abbr end as stat_abbr,
-			(stat_elem->'stat'->>'value')::int AS stat_value 
-			FROM fsr_player_stats fps
-			JOIN LATERAL jsonb_array_elements(fps.stats->'player_stats') AS stat_elem ON TRUE
-			JOIN fsr_stat_category sc 
-			ON sc.stat_id = (stat_elem->'stat'->>'stat_id')::int
-			WHERE fps.player_key = tp.player_key
+				else 'Misc' end 
+			when sc.game_code = 'mlb' then sc.stat_info->>'group' 
+			else sc.stat_name end 
+		as display_category,
+		case when sc.game_code = 'mlb' then sc.stat_info->>'name' else sc.stat_name end as stat_name,
+		case when sc.stat_abbr='Target' then 'Trgt' else sc.stat_abbr end as stat_abbr,
+		(stat_elem->'stat'->>'value') AS stat_value 
+		FROM fsr_player_stats fps
+		JOIN LATERAL jsonb_array_elements(fps.stats->'player_stats') AS stat_elem ON TRUE
+		JOIN fsr_stat_category sc 
+		ON sc.stat_id = (stat_elem->'stat'->>'stat_id')::int
+		WHERE fps.player_key = tp.player_key
+		and sc.game_code = l_game_code
 		) ttx );
 
 		l_player_list= ( select jsonb_agg(ttt) from ( select * from temp_roster ) ttt );
