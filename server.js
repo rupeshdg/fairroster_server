@@ -103,7 +103,8 @@ app.get('/auth/callback', (req, res) => {
         expiresIn: (yahooResult.expires_in*1000)
       });
 
-      const redirectUrl = `${frontend_url}/roster?token=${jwtToken}`;
+      //const redirectUrl = `${frontend_url}/roster?token=${jwtToken}`;
+      const redirectUrl = `${frontend_url}/home?token=${jwtToken}`;
       //const redirectUrl = `${frontend_url}/roster?token=${yahooResult.access_token}`;
       return res.redirect(redirectUrl);
 
@@ -115,6 +116,32 @@ app.get('/auth/callback', (req, res) => {
     	client.release(); // release the client back to the pool
     }
   });
+});
+
+
+app.get('/auth/user/appconfig', verifyJWT, async (req, res) => {
+  // checkout client from pool
+  const client = await db.pool.connect(); 
+  try {
+      const user_id = (req.user.user_id);
+
+      //DB call
+      const db_result = await client.query (
+		'select get_app_config ($1, $2, $3)' ,
+	        [ tenant_code, user_id, cxt_game_name ]
+      );
+      //app_log('info',"DB Result. getUserHome : ", db_result.rows[0].getuserhome);
+      app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config.status);
+      
+      res.json( { app_config:  db_result.rows[0].get_app_config} );
+
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch profile' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
 });
 
 app.get('/auth/user/home', verifyJWT, async (req, res) => {
@@ -250,7 +277,6 @@ app.get('/auth/user/cbids', verifyJWT, async (req, res) => {
   // checkout client from pool
   const client = await db.pool.connect(); 
   try {
-      app_log('info',"Before get_cbids req: ",req.query);
 
       const user_id = (req.user.user_id);
       const order_id = parseInt(req.query.order_id);
@@ -265,6 +291,104 @@ app.get('/auth/user/cbids', verifyJWT, async (req, res) => {
       app_log('info',"DB Result. get_bidlist : ", db_result.rows[0].get_order_bidlist.status);
       
       res.json( { order_bidlist:  db_result.rows[0].get_order_bidlist} );
+
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch profile' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
+});
+
+app.get('/auth/user/tradeb', verifyJWT, async (req, res) => {
+  // checkout client from pool
+  //app_log('info',"Inside tradeb : ");
+  const client = await db.pool.connect(); 
+  try {
+
+      const user_id = (req.user.user_id);
+      //DB call
+      const db_result = await queryWithTimezone ( client, req.timezone, 
+		'select get_trade_history ( $1, $2)' ,
+	        [ user_id, cxt_game_name ]
+      );
+      //app_log('info',"DB Result. : ", db_result.rows[0].getuserroster);
+      app_log('info',"DB Result. get_trade_history : ", db_result.rows[0].get_trade_history.status);
+      
+      res.json( { trades:  db_result.rows[0].get_trade_history} );
+
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch profile' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
+});
+
+app.post('/auth/user/cancelbid', verifyJWT, async (req, res) => {
+
+  // checkout client from pool
+  app_log('info',"Inside cancelbid : ");
+  const client = await db.pool.connect(); 
+  try {
+
+      const user_id = (req.user.user_id);
+      const { bid_id } = req.body;
+      //DB call
+      app_log('info',"Sending cancelbid for bid id: ", bid_id);
+      const db_result = await client.query(
+      		`update fsr_market_bids set bid_status='canceled'::fb_status_enum
+	           where bidder_id=$1 and bid_id=$2 `,
+	        [ user_id, bid_id ]
+      );
+      app_log('info','Rows updated:', db_result.rowCount); // number of rows affected
+      
+      if ( db_result.rowCount > 0 ){
+     	 res.json( { status:  'success' });
+      }else {
+     	 res.json( { status:  'failed' });
+      }
+
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch profile' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
+});
+
+app.post('/auth/user/switchrmarket', verifyJWT, async (req, res) => {
+
+  // checkout client from pool
+  app_log('info',"Inside switchrmarket : ");
+  const client = await db.pool.connect(); 
+  try {
+
+      const user_id = (req.user.user_id);
+      const { rapid_order } = req.body;
+      //DB call
+      app_log('info',"Sending switchrmarket : ", rapid_order);
+      const db_result = await client.query(
+      		`
+		update fsr_leagues fl set league_settings=JSONB_SET(league_settings,'{rapid_order}',$2)
+		from fsr_league_users flu
+		where flu.user_id=$1
+		and flu.role = 'manager'::league_role_enum
+		and fl.tenant_id = flu.tenant_id
+		and fl.league_key = flu.league_key 
+	        `,
+	        [ user_id, rapid_order ]
+      );
+      app_log('info','Rows updated:', db_result.rowCount); // number of rows affected
+      
+      if ( db_result.rowCount > 0 ){
+     	 res.json( { status:  'success' });
+      }else {
+     	 res.json( { status:  'failed' });
+      }
 
   } catch (err) {
     console.error('Profile error:', err);
@@ -315,16 +439,17 @@ app.post('/auth/user/posttrade', verifyJWT, async (req, res) => {
       return res.status(400).json({ error: 'Invalid expiryDate' });
     }
 
-    const expiryDateOnly = new Date(expiryDate).toISOString().split('T')[0]; // → '2025-05-12'
-    const expiryDateTimeString = `${expiryDateOnly}T${configExpiryTime}`; // '2025-05-12T23:59:00'
-    const expiryDateTime = new Date(expiryDateTimeString); // final Date object for DB
+    //const expiryDateOnly = new Date(expiryDate).toISOString().split('T')[0]; // → '2025-05-12'
+    //const expiryDateTimeString = `${expiryDateOnly}T${configExpiryTime}`; // '2025-05-12T23:59:00'
+    //const expiryDateTime = new Date(expiryDateTimeString); // final Date object for DB
+    const expiryDateTime = new Date(expiryDate); // final Date object for DB
 
     //FIXME Why this?
     //const tenant_code = 'your_tenant'; // TODO: load dynamically
     //const cxt_game_name = 'nfl'; // TODO: derive from context or config
    
-    const timeNow = await queryWithTimezone(client, req.timezone, "SELECT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS TZ') AS local_time");
-    app_log('info',"DB Time (formatted):", timeNow.rows[0].local_time);
+    //const timeNow = await queryWithTimezone(client, req.timezone, "SELECT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS TZ') AS local_time");
+    //app_log('info',"DB Time (formatted):", timeNow.rows[0].local_time);
 
     const db_result = await client.query(
       'select post_trade_order ($1, $2, $3, $4, $5, $6)',
@@ -338,9 +463,126 @@ app.post('/auth/user/posttrade', verifyJWT, async (req, res) => {
       ]
     );
 
+    app_log('info','select post_trade_order (', user_id,',',team_id,',',player_key,',',order_type,',',askPrice,',',expiryDateTime, ');' );
+
     const response = db_result.rows?.[0]?.post_trade_order;
 
     app_log('info','DB post_trade_order result:', response);
+
+    res.json({ trade_order: response });
+    //handlred on client side
+    //const redirectUrl = `${frontend_url}/market?token=${jwtToken}`;
+    //return res.redirect(redirectUrl);
+
+  } catch (err) {
+    console.error('posttrade error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
+});
+
+app.post('/auth/user/postplayertrade', verifyJWT, async (req, res) => {
+
+  // checkout client from pool
+  const client = await db.pool.connect(); 
+
+  try {
+    const user_id = req.user?.user_id;
+
+    app_log('info','postplayertrade.req.body :',req.body);
+
+    const {
+      league_key,
+      owner_id, 
+      team_id,
+      player_key,
+      player_list,
+      order_type,
+      expiryDate,
+      start_date,
+      end_date
+    } = req.body;
+
+    //  Basic validation
+    if (!user_id) return res.status(401).json({ error: 'Unauthorized: Missing user ID' });
+    if (user_id !== owner_id) return res.status(401).json({ error: 'Unauthorized: Not a roster owner.' });
+
+    if (!team_id || typeof team_id !== 'number') {
+      return res.status(400).json({ error: 'Invalid or missing team_id' });
+    }
+
+    if (!player_list ) {
+      return res.status(400).json({ error: 'Invalid or missing player_list' });
+    }
+
+    if (!order_type || typeof order_type !== 'string' ) {
+      return res.status(400).json({ error: 'Invalid or missing order_type' });
+    }
+
+    if (!expiryDate || isNaN(Date.parse(expiryDate))) {
+      return res.status(400).json({ error: 'Invalid expiryDate' });
+    }
+
+    if ( order_type !== 'outright' && (!end_date || isNaN(Date.parse(end_date)))) {
+      return res.status(400).json({ error: 'Invalid end_date' });
+    }
+    if ( order_type !== 'outright' && (!start_date || isNaN(Date.parse(start_date)))) {
+      return res.status(400).json({ error: 'Invalid start_date' });
+    }
+
+
+    //const expiryDateOnly = new Date(expiryDate).toISOString().split('T')[0]; // → '2025-05-12'
+    //const expiryDateTimeString = `${expiryDateOnly}T${configExpiryTime}`; // '2025-05-12T23:59:00'
+    //const expiryDateTime = new Date(expiryDateTimeString); // final Date object for DB
+    const expiryDateTime = new Date(expiryDate); // final Date object for DB
+
+    //FIXME Why this?
+    //const tenant_code = 'your_tenant'; // TODO: load dynamically
+    //const cxt_game_name = 'nfl'; // TODO: derive from context or config
+   
+    //const timeNow = await queryWithTimezone(client, req.timezone, "SELECT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS TZ') AS local_time");
+    //app_log('info',"DB Time (formatted):", timeNow.rows[0].local_time);
+
+    let db_result = {};
+
+    if ( order_type === 'outright' ) {
+    	db_result = await client.query(
+      	   'select post_player_trade_order ($1, $2, $3, $4, $5, $6, $7)',
+      		[
+		league_key,
+	        user_id,
+	        team_id,
+	        player_key,
+	        player_list,
+	        order_type,
+	        expiryDateTime
+	      ]
+	    );
+    }
+    else {
+    	db_result = await client.query(
+      	   'select post_player_trade_order ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      		[
+		league_key,
+	        user_id,
+	        team_id,
+	        player_key,
+	        player_list,
+	        order_type,
+	        expiryDateTime,
+		start_date,
+		end_date
+	      ]
+	    );
+    }
+
+    app_log('info','select post_player_trade_order (', user_id,',',team_id,',',player_list,',',order_type,',',expiryDateTime, ');' );
+
+    const response = db_result.rows?.[0]?.post_player_trade_order;
+
+    app_log('info','DB post_player_trade_order result:', response);
 
     res.json({ trade_order: response });
     //handlred on client side
@@ -405,9 +647,10 @@ app.post('/auth/user/postrepo', verifyJWT, async (req, res) => {
       return res.status(400).json({ error: 'Invalid expiryDate' });
     }
 
-    const expiryDateOnly = new Date(expiryDate).toISOString().split('T')[0]; // → '2025-05-12'
-    const expiryDateTimeString = `${expiryDateOnly}T${configExpiryTime}`; // '2025-05-12T23:59:00'
-    const expiryDateTime = new Date(expiryDateTimeString); // final Date object for DB
+    //const expiryDateOnly = new Date(expiryDate).toISOString().split('T')[0]; // → '2025-05-12'
+    //const expiryDateTimeString = `${expiryDateOnly}T${configExpiryTime}`; // '2025-05-12T23:59:00'
+    //const expiryDateTime = new Date(expiryDateTimeString); // final Date object for DB
+    const expiryDateTime = new Date(expiryDate); // final Date object for DB
 
     //FIXME Why this?
     //const tenant_code = 'your_tenant'; // TODO: load dynamically
@@ -445,7 +688,7 @@ app.post('/auth/user/postrepo', verifyJWT, async (req, res) => {
   }
 });
 
-app.post('/auth/user/postcashbid', verifyJWT, async (req, res) => {
+app.post('/auth/user/postbid', verifyJWT, async (req, res) => {
 
   // checkout client from pool
   const client = await db.pool.connect(); 
@@ -453,15 +696,19 @@ app.post('/auth/user/postcashbid', verifyJWT, async (req, res) => {
   try {
     const user_id = req.user?.user_id;
     const {
+      league_key,
       order_id, 
       player_id,
       player_fsrteam_id,
+      player_list,
+      drop_player_list,
       order_type,
+      market_type,
       bidPrice
     } = req.body;
 
-    app_log('info',"postcashbid. user_id :",user_id);
-    app_log('info',"postcashbid. req.body :",req.body);
+    app_log('info',"postbid. user_id :",user_id);
+    app_log('info',"postbid. req.body :",req.body);
 
     //  Basic validation
     if (!user_id) return res.status(401).json({ error: 'Unauthorized: Missing user ID' });
@@ -470,8 +717,16 @@ app.post('/auth/user/postcashbid', verifyJWT, async (req, res) => {
       return res.status(400).json({ error: 'Invalid or missing order_id' });
     }
 
-    if (!player_id || typeof player_id !== 'number') {
+    if (!market_type || typeof market_type !== 'string') {
+      return res.status(400).json({ error: 'Invalid or missing market_type' });
+    }
+
+    if (market_type === 'cash' && (!player_id || typeof player_id !== 'number')) {
       return res.status(400).json({ error: 'Invalid or missing player_id' });
+    }
+
+    if (market_type === 'player' && !player_list ) {
+      return res.status(400).json({ error: 'Missing player_list' });
     }
 
     if (!player_fsrteam_id || typeof player_fsrteam_id !== 'number') {
@@ -482,21 +737,41 @@ app.post('/auth/user/postcashbid', verifyJWT, async (req, res) => {
       return res.status(400).json({ error: 'Invalid or missing order_type' });
     }
 
-    if (!bidPrice || isNaN(Number(bidPrice))) {
+    if (market_type === 'cash' && (!bidPrice || isNaN(Number(bidPrice)))) {
       return res.status(400).json({ error: 'Invalid bidPrice' });
     }
 
-    const db_result = await client.query(
-      'select post_cash_bid ($1, $2, $3, $4, $5, $6 )',
-      [
-        user_id,
-        order_id,
-        player_id,
-        player_fsrteam_id,
-        order_type,
-        Number(bidPrice)
-      ]
-    );
+    let db_result = {};
+
+    if ( market_type === 'cash' ) {
+	    db_result = await client.query(
+	      'select post_cash_bid ($1, $2, $3, $4, $5, $6, $7 )',
+	      [
+	        user_id,
+	        order_id,
+	        player_id,
+	        player_fsrteam_id,
+	        order_type,
+	        Number(bidPrice),
+		drop_player_list
+	      ]
+	    );
+    }
+    else {
+	    db_result = await client.query(
+	      'select post_player_bid ($1, $2, $3, $4, $5, $6, $7, $8 )',
+	      [
+                league_key,
+	        user_id,
+	        order_id,
+	        player_list,
+	        player_fsrteam_id,
+	        order_type,
+                market_type,
+		drop_player_list
+	      ]
+	    );
+    }
 
     const response = db_result.rows?.[0]?.post_cash_bid;
 
@@ -513,6 +788,119 @@ app.post('/auth/user/postcashbid', verifyJWT, async (req, res) => {
   }
 });
 
+app.post('/auth/user/postacceptbid', verifyJWT, async (req, res) => {
+
+  // checkout client from pool
+  const client = await db.pool.connect(); 
+
+  try {
+    const user_id = req.user?.user_id;
+    const {
+      order_id, 
+      order_type,
+      bid_id, 
+      offer_id, 
+    } = req.body;
+
+    app_log('info',"postbid. user_id :",user_id);
+    app_log('info',"postbid. req.body :",req.body);
+
+    //  Basic validation
+    if (!user_id) return res.status(401).json({ error: 'Unauthorized: Missing user ID' });
+
+    if (!order_id || typeof order_id !== 'number') {
+      return res.status(400).json({ error: 'Invalid or missing order_id' });
+    }
+
+    if (!order_type || typeof order_type !== 'string' ) {
+      return res.status(400).json({ error: 'Invalid or missing order_type' });
+    }
+
+    if (!bid_id || isNaN(Number(bid_id))) {
+      return res.status(400).json({ error: 'Invalid bid_id' });
+    }
+
+    if (!offer_id || isNaN(Number(offer_id))) {
+      return res.status(400).json({ error: 'Invalid offer_id' });
+    }
+
+    let db_result = {};
+
+    db_result = await client.query(
+	'select post_accept_players_bid ($1, $2, $3, $4, $5 )',
+	[
+	user_id,
+	order_id,
+	order_type,
+	bid_id,
+	offer_id
+	]
+    );
+
+    const response = db_result.rows?.[0]?.post_accept_players_bid;
+
+    app_log('info','DB post_accept_players_bid result:', response);
+
+    res.json({ accept_bid: response });
+
+  } catch (err) {
+    console.error('cash_bid error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
+});
+
+app.post('/auth/user/cancelorder', verifyJWT, async (req, res) => {
+
+  // checkout client from pool
+  const client = await db.pool.connect(); 
+
+  try {
+    const user_id = req.user?.user_id;
+    const {
+      order_id,
+      player_key
+    } = req.body;
+
+    app_log('info',"postcancelorder. user_id :",user_id);
+    app_log('info',"postcancelorder. req.body :",req.body);
+
+    //  Basic validation
+    if (!user_id) return res.status(401).json({ error: 'Unauthorized: Missing user ID' });
+
+    if (!order_id || typeof order_id !== 'number') {
+      return res.status(400).json({ error: 'Invalid or missing order_id' });
+    }
+
+    if (!player_key || typeof player_key !== 'string') {
+      return res.status(400).json({ error: 'Invalid or missing player_key' });
+    }
+
+    const db_result = await client.query(
+      'select post_cancel_order ($1, $2, $3 )',
+      [
+        user_id,
+        order_id,
+        player_key
+      ]
+    );
+
+    const response = db_result.rows?.[0]?.post_cancel_order;
+
+    app_log('info','DB post_cancel_order result:', response);
+
+    res.json({ cancel_order: response });
+
+  } catch (err) {
+    console.error('cash_bid error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
+});
 
 
 

@@ -1,0 +1,406 @@
+import express from 'express';
+import dotenv from 'dotenv';
+import YahooFantasy from 'yahoo-fantasy';
+import util from 'util';
+import jwt from 'jsonwebtoken';
+//import pg_pkg from 'pg';
+import connectPgSimple from 'connect-pg-simple';
+import cors from 'cors';
+//import { getPlayerStatsForRoster } from './utils/getPlayerFantasyStats.js';
+import { fetchPlayerStatsDirect } from './utils/yahooApi.js';
+import { getUserRoster } from './yahoo_data/player_data.js';
+import { verifyJWT } from './middleware/authJWT.js';
+import { getYahooFantasyClient } from './utils/yahooTokenManager.js';
+import { app_log }  from './utils/logger.js';
+import { syncYahooData } from './lib/yahooDataSync.js';
+import  db  from './db/index.js';
+import  { queryWithTimezone, normalizeDateToUTC }  from './db/dbutils.js';
+
+dotenv.config();
+
+const app = express();
+app.use(express.json());
+app.use((req, res, next) => {
+  req.timezone = req.headers['x-time-zone'] || 'UTC';
+  next();
+});
+
+const port = process.env.PORT || 8080;
+
+const yf = new YahooFantasy(
+  process.env.YAHOO_CLIENT_ID,
+  process.env.YAHOO_CLIENT_SECRET,
+  () => {},
+  process.env.YAHOO_REDIRECT_URI
+);
+const frontend_url = process.env.FRONTEND_URL;
+const cxt_game_name = process.env.CONTEXT_GAME_NAME;
+const tenant_code = process.env.TENANT_CODE;
+const configExpiryTime = process.env.ORDER_EXPIRY_TIME;
+
+/*
+// Configure your PostgreSQL connection
+const { Pool } = pg_pkg;
+const pool = new Pool({
+  user: process.env.PGUSER,
+  host: process.env.PGHOST,
+  database: process.env.PGDATABASE,
+  password: process.env.PGPASSWORD,
+  port: Number(process.env.PGPORT) || 5432,
+});
+*/
+
+app.use(cors({
+  origin: frontend_url ,
+  credentials: true // crucial for cookies to work cross-origin
+}));
+
+app.get('/auth/login', (req, res) => {
+  app_log('info',"inside login: ");
+  yf.auth(res);
+});
+
+app.get('/auth/callback', (req, res) => {
+
+  yf.authCallback(req, async (err) => {
+    if (err) {
+      console.error('OAuth callback error:', err);
+      return res.redirect('/error');
+    }
+
+    // checkout client from pool
+    const client = await db.pool.connect(); 
+    try {
+
+      //app_log('info',"inside callback: 002 ");
+      const refreshTokenPromise = util.promisify(yf.refreshToken.bind(yf));
+      const yahooResult = await refreshTokenPromise();
+
+      //app_log('info','Yahoo Profile:', userData);
+      //app_log('info',"yahooResult: ", yahooResult);
+      const user = await yf.user; // Or game.meta() etc.
+      //app_log('info',"Logged user :",user);
+      const userInfo = await yf.user.games();
+
+      //DB call
+      const db_result = await client.query (
+		'select create_user ($1, $2, $3, $4, $5)' ,
+	        [ tenant_code, userInfo.guid, yahooResult.access_token,  yahooResult.expires_in , yahooResult.refresh_token ]
+      );
+      app_log('info',"DB Result. user_id : ", db_result.rows[0].create_user);
+      const userId = db_result.rows[0].create_user.user_id;
+      const tenantId = db_result.rows[0].create_user.tenant_id;
+
+      if  ( db_result.rows[0].create_user.isnewuser ){
+	//sycn yahoo data for the user now.
+	const synch_status = await syncYahooData( userId, cxt_game_name, tenant_code); 
+      }
+
+      const userPayload = {
+        user_id : userId
+      };
+      const jwtToken = jwt.sign(userPayload, process.env.JWT_SECRET, {
+        expiresIn: (yahooResult.expires_in*1000)
+      });
+
+      //const redirectUrl = `${frontend_url}/roster?token=${jwtToken}`;
+      const redirectUrl = `${frontend_url}/home?token=${jwtToken}`;
+      //const redirectUrl = `${frontend_url}/roster?token=${yahooResult.access_token}`;
+      return res.redirect(redirectUrl);
+
+    } catch (error) {
+      console.error('Token refresh or meta fetch error:', error);
+      return res.redirect('/error');
+    }
+    finally {
+    	client.release(); // release the client back to the pool
+    }
+  });
+});
+
+
+app.get('/auth/user/appconfig', verifyJWT, async (req, res) => {
+  // checkout client from pool
+  const client = await db.pool.connect(); 
+  try {
+      const user_id = (req.user.user_id);
+
+      //DB call
+      const db_result = await client.query (
+		'select get_app_config ($1, $2, $3)' ,
+	        [ tenant_code, user_id, cxt_game_name ]
+      );
+      //app_log('info',"DB Result. getUserHome : ", db_result.rows[0].getuserhome);
+      app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config.status);
+      
+      res.json( { app_config:  db_result.rows[0].get_app_config} );
+
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch profile' });
+  }
+  finally {
+    client.release(); // release the client back to the pool
+  }
+});
+
+app.get('/auth/user/home', verifyJWT, async (req, res) => {
+  try {
+    //const { access_token } = req.user;
+    //yf.setUserToken(access_token);
+
+    const yf = await getYahooFantasyClient(req.user.user_id);
+
+    //const user = await yf.user; // Or game.meta() etc.
+    const userInfo = await yf.user.games();
+    const userGuid = userInfo.guid;
+    const fsGames = userInfo.games
+  			  .filter(game => game.name.toLowerCase() === cxt_game_name );
+
+    // Sort football games by season (descending)
+    fsGames.sort((a, b) => parseInt(b.season) - parseInt(a.season));
+
+    // Get the most recent football game
+    const latestGame = fsGames[0];
+
+    //debug
+    app_log('info',"Latest Game :",latestGame);
+
+    if (latestGame) {
+      const latestSeason = latestGame.season;
+      const latestGameKey = latestGame.game_key;
+      const currentWeek = latestGame.current_week || 1;
+
+      const game_league = await yf.user.game_leagues(latestGameKey);
+
+      app_log('info',"Latest League :",JSON.stringify(game_league));
+      const leagueKey = game_league.games[0].leagues[0].league_key;
+      const league_setting = await yf.league.settings(leagueKey);
+      //debug
+      //app_log('info',"Debug : League Setting :", JSON.stringify(league_setting));
+
+      const leagueStanding = await yf.league.teams( game_league.games[0].leagues[0].league_key );
+      const league_info = game_league.games[0].leagues[0];
+      const leagueData = {
+            league_key: league_info.league_key,
+	    league_id : league_info.league_id,
+            league_name: league_info.name,
+            //league_manager: league_info.manager,
+	    num_team : league_info.num_teams,
+            game_code : league_info.game_code,            
+	    season : league_info.season,
+	    url : league_info.url,
+	};
+      //debug
+      const teamData = [];
+      for (const team of leagueStanding.teams) {
+        //debug
+         const team_roster_x = await yf.team.roster(team.team_key);
+
+         //app_log('info',"userTeam:", JSON.stringify(team));
+   
+         const team_roster = await yf.team.roster(team.team_key);
+         //app_log('info','user roster :', JSON.stringify(team_roster));
+	     
+         const playerKeys = team_roster.roster.map(p => p.player_key);
+   
+         //There is issue with yahoo-fantasy library for fetching stats, 
+         //so making a direct API call
+         const playerStatdata = await fetchPlayerStatsDirect( yf.yahooUserToken , leagueKey, playerKeys, {
+            sort_type: 'season'
+         });
+         const rawPlayers = playerStatdata.fantasy_content.league[1].players;
+   
+   	// Convert object with numeric keys to array
+         const playerArray = Object.values(rawPlayers);
+   
+         // Loop through each player
+         //asynch function does not work inside foreach
+         let player_list = [];
+         for (const p of playerArray) {
+            if ( p.player && p.player.length ) {
+               const playerMeta =  p.player[0];
+     	       const playerPoints = p.player[1]?.player_points.total;
+     	       const statBlock = p.player[1]?.player_stats?.stats || [];
+       	       const player_stats = await yf.player.stats(playerMeta[0].player_key);
+               //debug
+	       
+               app_log('info',"Player dara : ", JSON.stringify(p.player[1]));
+               app_log('info',"Player season : ", JSON.stringify(p.player[1]?.player_stats["0"].season));
+               app_log('info',"Player stats : ", JSON.stringify(p.player[1]?.player_stats));
+               //app_log('info',"Player stats : ", JSON.stringify(p.player[1]?.player_stats.stats));
+               app_log('info',"Player advacd stats : ", JSON.stringify(p.player[1]?.player_advanced_stats.stats));
+               //app_log('info',"Player stat : ", JSON.stringify(player_stats));
+  		 
+       	       player_list.push({
+         		player_id: player_stats.player_id,
+         		player_key: player_stats.player_key,
+         		name: player_stats.name.full,
+         		player_team: player_stats.editorial_team_abbr,
+         		position: player_stats.display_position,
+         		headshots: player_stats.image_url,
+         		player_profile_url: player_stats.url,
+   		points : playerPoints,
+       	     });
+   	   }
+         };
+
+         teamData.push({
+            team_key: team.team_key.trim(),
+            team_name: team.name,
+            manager: team.manager,
+            player_list: player_list,
+         });
+      }
+      //debug
+      app_log('info',"League data : ", JSON.stringify(leagueData));
+      res.json( {league_info : { league_data : leagueData, team_data: teamData }});
+
+    } else {
+      app_log('info',"No football games found.");
+      res.json({ error: "No football game found for in users game list"});
+    }
+
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch profile' });
+  }
+
+});
+
+app.get('/auth/user/roster', verifyJWT, async (req, res) => {
+  try {
+    //const { access_token } = req.user;
+    //yf.setUserToken(access_token);
+    const yf = await getYahooFantasyClient(req.user.user_id);
+    //debug
+    //app_log('info',"debug.roaster.yf :",yf.yahooUserToken);
+
+    const user = await yf.user; // Or game.meta() etc.
+    const userInfo = await yf.user.games();
+    const userGuid = userInfo.guid;
+    const footballGames = userInfo.games
+  			  .filter(game => game.name.toLowerCase() === cxt_game_name );
+
+    // Sort football games by season (descending)
+    footballGames.sort((a, b) => parseInt(b.season) - parseInt(a.season));
+
+    // Get the most recent football game
+    const latestFootballGame = footballGames[0];
+    //debug
+    app_log('info',"Latest Gane :",latestFootballGame);
+
+    let player_list = [];
+    if (latestFootballGame) {
+      const latestSeason = latestFootballGame.season;
+      const latestGameKey = latestFootballGame.game_key;
+      const currentWeek = latestFootballGame.current_week || 1;
+
+      const game_league = await yf.user.game_leagues(latestGameKey);
+      app_log('info',"Latest League :",JSON.stringify(game_league));
+      const leagueInfo = game_league.games[0].leagues[0];
+      const leagueKey = game_league.games[0].leagues[0].league_key;
+      const leagueStanding = await yf.league.teams( game_league.games[0].leagues[0].league_key );
+
+      const league_setting = await yf.league.settings(leagueKey);
+      //debug
+      //app_log('info',"Debug : League Setting :", JSON.stringify(league_setting));
+
+      const userTeam = [];
+      for (const team of leagueStanding.teams) {
+        const team_roster_x = await yf.team.roster(team.team_key);
+        const isUserTeam = team.managers.some(manager =>  manager.guid === userGuid )
+        if (isUserTeam) {
+          userTeam.push({
+            team_key: team.team_key.trim(),
+            team_name: team.name,
+          });
+        }
+      }
+
+      //app_log('info',"userTeam:", userTeam);
+
+      const team_roster = await yf.team.roster(userTeam[0].team_key);
+      //app_log('info','user roster :', team_roster);
+      const playerKeys = team_roster.roster.map(p => p.player_key);
+
+      //There is issue with yahoo-fantasy library for fetching stats, 
+      //so making a direct API call
+      const playerStatdata = await fetchPlayerStatsDirect( yf.yahooUserToken, leagueKey, playerKeys, {
+         sort_type: 'season'
+      });
+      const rawPlayers = playerStatdata.fantasy_content.league[1].players;
+
+	// Convert object with numeric keys to array
+      const playerArray = Object.values(rawPlayers);
+
+      // Loop through each player
+      //asynch function does not work inside foreach
+      //playerArray.forEach((p, index) => {
+      for (const p of playerArray) {
+         if ( p.player && p.player.length ) {
+            const playerMeta =  p.player[0];
+  	    const playerPoints = p.player[1]?.player_points.total;
+  	    const statBlock = p.player[1]?.player_stats?.stats || [];
+    	    const player_stats = await yf.player.stats(playerMeta[0].player_key);
+            //debug
+            //app_log('info',"Player data : ", JSON.stringify(p.player));
+
+    	    player_list.push({
+      		player_id: player_stats.player_id,
+      		player_key: player_stats.player_key,
+      		name: player_stats.name.full,
+      		player_team: player_stats.editorial_team_abbr,
+      		player_team_full: player_stats.editorial_team_full_name,
+      		position: player_stats.display_position,
+      		primary_position: player_stats.primary_position,
+      		selected_position: player_stats.selected_position,
+      		position_type: player_stats.position_type,
+      		headshots: player_stats.image_url,
+      		uniform_number: player_stats.uniform_number,
+      		player_profile_url: player_stats.url,
+		points : playerPoints,
+    	     });
+	 }
+      };
+
+      const rosterData = ({ league_info: leagueInfo, team_info : userTeam, manager: team_roster.managers[0].nickname, player_list : player_list }); 
+      res.json( { roster_data: rosterData});
+
+    } else {
+      app_log('info',"No football games found.");
+      res.json({ error: "No football game found for in users game list"});
+    }
+
+  } catch (err) {
+    console.error('Profile error:', err);
+    res.status(500).json({ error: 'Failed to fetch profile' });
+  }
+
+});
+
+app.get('/auth/user', verifyJWT, async (req, res) => {
+  console.error('/auth/user error:', req.user);
+  try {
+    //const { access_token } = req.user;
+    const yf = await getYahooFantasyClient(req.user.user_id);
+    const roster = await getUserRoster(yf);
+    res.json(roster);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch roster' });
+  }
+});
+
+
+app.get('/error', (req, res) => {
+  res.status(500).send('Authentication failed.');
+});
+
+
+//example from https://developer.yahoo.com/sign-in-with-yahoo/
+
+/////////////////////////////////
+app.listen(port, () => {
+  app_log('info',`Server running at http://localhost:${port}`);
+});
+

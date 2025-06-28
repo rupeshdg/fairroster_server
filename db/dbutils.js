@@ -19,7 +19,9 @@ export async function queryWithTimezone(client, tz, sql, params = []) {
     //console.log('DB session time zone:', zoneCheck.rows[0].TimeZone);
 
 
-    return client.query(sql, params);
+    const results = client.query(sql, params);
+    //console.log('queryWithTimezone.results :',JSON.stringify(results));
+    return results;
 }
 
 export function normalizeDateToUTC(input) {
