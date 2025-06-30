@@ -83,6 +83,7 @@ BEGIN
 		inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
 		where fu.user_id = in_order_by
 		and fp.player_key= in_player_key
+		and ft.id=in_team_id
 	);
 	
 	if ( l_league_key is null ) then
@@ -98,7 +99,8 @@ BEGIN
 			inner join fsr_teams ft on ft.team_key = ftm.team_key 
 			inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
 			where fu.user_id = in_order_by
-			and fp.player_key= in_player_key ) 
+			and fp.player_key= in_player_key 
+			and ft.id=in_team_id ) 
 		) then 
 			l_orderby_type = 'owner';
 		else 

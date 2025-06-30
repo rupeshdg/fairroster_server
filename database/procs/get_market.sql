@@ -3,12 +3,15 @@ DROP FUNCTION  IF EXISTS  get_market;
 CREATE OR REPLACE FUNCTION get_market (
   in_user_id uuid,
   in_game TEXT default null,
-  in_mkttype TEXT default 'repo'    
+  in_mkttype TEXT default 'repo',
+  in_league_key text default null,
+  in_season text default null     
 )
 RETURNS JSONB AS $$
 DECLARE
 	l_tenant_id uuid;
 	l_league_key text;
+	l_game_code text;
 	l_league_mgr text;
 	l_league_info jsonb;
 	l_market_list jsonb;
@@ -19,13 +22,20 @@ DECLARE
 BEGIN
 
 	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_user_id);
-	
-	l_league_key = ( select lu.league_key from fsr_league_users lu 
-						inner join fsr_leagues fl on fl.league_key = lu.league_key
-						where lu.user_id = 	in_user_id
-						and fl.league_status='active'
-						and lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
-					);
+
+	--Handle multi league, multi game approuch
+	select lu.league_key , lower((fl.league_info->'games'->0->>'code')::text) 
+		into l_league_key , l_game_code
+	from fsr_league_users lu 
+	inner join fsr_leagues fl on fl.league_key = lu.league_key
+	where lu.user_id = 	in_user_id
+	and fl.league_status='active'
+	and case when in_game is not null then lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
+			else true end
+	and case when in_league_key is not null then fl.league_key = in_league_key
+			else true end
+	;
+
 	raise notice 'l_tenant_id %', l_tenant_id;
 	raise notice 'l_league_key %', l_league_key;
 	if ( l_league_key is null ) then
@@ -58,9 +68,9 @@ BEGIN
 		from fsr_leagues fl 
 		inner join fsr_league_users flu on flu.league_key = fl.league_key 
 									and flu.tenant_id = fl.tenant_id
-									and flu.role = 'manager'
-		inner join fsr_user fu on fu.user_id = flu.user_id		
-		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid
+		inner join fsr_user fu on fu.user_id = flu.user_id	and fu.tenant_id = fl.tenant_id	
+		inner join fsr_teams ft on ft.league_key = fl.league_key	
+		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid and ftm.team_key = ft.team_key
 		where fl.league_key = l_league_key
 		and fl.tenant_id = l_tenant_id ) t )
 		;

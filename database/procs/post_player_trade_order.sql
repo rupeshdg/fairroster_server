@@ -96,6 +96,7 @@ BEGIN
 			inner join fsr_teams ft on ft.team_key = ftm.team_key 
 			inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
 			where fu.user_id = in_order_by
+			and ft.id = in_team_id
 			and fp.id in ( select * FROM unnest(in_player_list)) 
             and ft.league_key = in_league_key
             ) 

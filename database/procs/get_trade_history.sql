@@ -3,14 +3,18 @@ DROP FUNCTION  IF EXISTS  get_trade_history;
 CREATE OR REPLACE FUNCTION get_trade_history (
   in_user_id uuid,
   in_game TEXT default null ,
+  in_league_key text default null,
+  in_season text default null, 
   in_trade_date text default null,
   in_order_type TEXT default null,
-  in_trade_end_date text default null   
+  in_trade_end_date text default null 
+
 )
 RETURNS JSONB AS $$
 DECLARE
 	l_tenant_id uuid;
 	l_league_key text;
+	l_game_code text;
 	l_league_mgr text;
 	l_league_info jsonb;
 	l_trade_info jsonb;
@@ -30,12 +34,19 @@ BEGIN
 	
 	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_user_id);
 	
-	l_league_key = ( select lu.league_key from fsr_league_users lu 
-						inner join fsr_leagues fl on fl.league_key = lu.league_key
-						where lu.user_id = 	in_user_id
-						and fl.league_status='active'
-						and (case when in_game is not null then (lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)) else true end )
-					);
+	--Handle multi league, multi game approuch
+	select lu.league_key , lower((fl.league_info->'games'->0->>'code')::text) 
+		into l_league_key , l_game_code
+	from fsr_league_users lu 
+	inner join fsr_leagues fl on fl.league_key = lu.league_key
+	where lu.user_id = 	in_user_id
+	and fl.league_status='active'
+	and case when in_game is not null then lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
+			else true end
+	and case when in_league_key is not null then fl.league_key = in_league_key
+			else true end
+	;
+
 	raise notice 'l_tenant_id %', l_tenant_id;
 	raise notice 'l_league_key %', l_league_key;
 	if ( l_league_key is null ) then
