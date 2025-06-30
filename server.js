@@ -34,6 +34,7 @@ const yf = new YahooFantasy(
   process.env.YAHOO_REDIRECT_URI
 );
 const frontend_url = process.env.FRONTEND_URL;
+const game_list = process.env.SUPPORTED_GAME_LIST;
 const cxt_game_name = process.env.CONTEXT_GAME_NAME;
 const tenant_code = process.env.TENANT_CODE;
 const configExpiryTime = process.env.ORDER_EXPIRY_TIME;
@@ -84,17 +85,18 @@ app.get('/auth/callback', (req, res) => {
 
       //DB call
       const db_result = await client.query (
-		'select create_user ($1, $2, $3, $4, $5)' ,
+		  'select create_user ($1, $2, $3, $4, $5)' ,
 	        [ tenant_code, userInfo.guid, yahooResult.access_token,  yahooResult.expires_in , yahooResult.refresh_token ]
       );
       app_log('info',"DB Result. user_id : ", db_result.rows[0].create_user);
       const userId = db_result.rows[0].create_user.user_id;
       const tenantId = db_result.rows[0].create_user.tenant_id;
 
-      if  ( db_result.rows[0].create_user.isnewuser ){
-	//sycn yahoo data for the user now.
-	const synch_status = await syncYahooData( userId, cxt_game_name, tenant_code); 
-      }
+      //if  ( db_result.rows[0].create_user.isnewuser ){
+	      //sycn yahoo data for the user now.
+        app_log('info',"Running tenant synch for user_id : ", userId);
+        const synch_status = await syncYahooData( userId, game_list, tenant_code); 
+      //}
 
       const userPayload = {
         user_id : userId
@@ -130,7 +132,7 @@ app.get('/auth/user/appconfig', verifyJWT, async (req, res) => {
 		'select get_app_config ($1, $2, $3)' ,
 	        [ tenant_code, user_id, cxt_game_name ]
       );
-      //app_log('info',"DB Result. getUserHome : ", db_result.rows[0].getuserhome);
+      app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config);
       app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config.status);
       
       res.json( { app_config:  db_result.rows[0].get_app_config} );
@@ -147,13 +149,18 @@ app.get('/auth/user/appconfig', verifyJWT, async (req, res) => {
 app.get('/auth/user/home', verifyJWT, async (req, res) => {
   // checkout client from pool
   const client = await db.pool.connect(); 
+  app_log('info',"home.rq.query : ", req.query);
   try {
       const user_id = (req.user.user_id);
+      const game_name = (req.query.game_name);
+      const league_key = (req.query.league_key);
+      const season = (req.query.season);
 
       //DB call
+      //app_log('info',"Home PAram. : ", tenant_code, ",", user_id, ",",game_name, ",",league_key,",",season);
       const db_result = await client.query (
-		'select getUserHome ($1, $2, $3)' ,
-	        [ tenant_code, user_id, cxt_game_name ]
+		  'select getUserHome ($1, $2, $3, $4, $5)' ,
+	        [ tenant_code, user_id, game_name, league_key, season ]
       );
       //app_log('info',"DB Result. getUserHome : ", db_result.rows[0].getuserhome);
       app_log('info',"DB Result. getUserHome : ", db_result.rows[0].getuserhome.status);
@@ -175,11 +182,16 @@ app.get('/auth/user/roster', verifyJWT, async (req, res) => {
   const client = await db.pool.connect(); 
   try {
       const user_id = (req.user.user_id);
+      const game_name = (req.query.game_name);
+      const league_key = (req.query.league_key);
+      const season = (req.query.season);
 
       //DB call
+      app_log('info',"Roster PAram. : ", tenant_code, ",", user_id, ",",game_name, ",",league_key,",",season);
+      
       const db_result = await client.query (
-		'select getUserRoster ($1, $2, $3)' ,
-	        [ tenant_code, user_id, cxt_game_name ]
+		    'select getUserRoster ($1, $2, $3, $4, $5)' ,
+	        [ tenant_code, user_id, game_name, league_key, season ]
       );
       //app_log('info',"DB Result. : ", db_result.rows[0].getuserroster);
       app_log('info',"DB Result. getUserRoster : ", db_result.rows[0].getuserroster.status);
