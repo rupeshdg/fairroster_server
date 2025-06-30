@@ -126,13 +126,14 @@ app.get('/auth/user/appconfig', verifyJWT, async (req, res) => {
   const client = await db.pool.connect(); 
   try {
       const user_id = (req.user.user_id);
+      const game_name = (req.query.game_name);
 
       //DB call
       const db_result = await client.query (
 		'select get_app_config ($1, $2, $3)' ,
-	        [ tenant_code, user_id, cxt_game_name ]
+	        [ tenant_code, user_id, game_name ]
       );
-      app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config);
+      //app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config);
       app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config.status);
       
       res.json( { app_config:  db_result.rows[0].get_app_config} );
@@ -212,12 +213,15 @@ app.get('/auth/user/market', verifyJWT, async (req, res) => {
   const client = await db.pool.connect(); 
   try {
       const user_id = (req.user.user_id);
+      const game_name = (req.query.game_name);
+      const league_key = (req.query.league_key);
+      const season = (req.query.season);
 
       //app_log('info',"Before get_market req.timezone : ",req.timezone);
       //DB call
       const db_result = await queryWithTimezone ( client, req.timezone, 
-		'select get_market ( $1, $2)' ,
-	        [ user_id, cxt_game_name ]
+		    'select get_market ( $1, $2, $3, $4)' ,
+	          [ user_id, game_name, league_key, season ]
       );
       //app_log('info',"DB Result. : ", db_result.rows[0].getuserroster);
       app_log('info', "DB Result. get_market : ", db_result.rows[0].get_market.status);
@@ -238,12 +242,16 @@ app.get('/auth/user/repomarket', verifyJWT, async (req, res) => {
   const client = await db.pool.connect(); 
   try {
       const user_id = (req.user.user_id);
+      const game_name = (req.query.game_name);
+      const league_key = (req.query.league_key);
+      const season = (req.query.season);
 
-      //app_log('info',"Before get_market req.timezone : ",req.timezone);
       //DB call
+      app_log('info',"RepoMarket PAram. : ", user_id, ",", game_name, ", outright ," , league_key,",",season);
+
       const db_result = await queryWithTimezone ( client, req.timezone, 
-		'select get_market ( $1, $2, $3)' ,
-	        [ user_id, cxt_game_name, 'repo' ]
+		    'select get_market ( $1, $2, $3, $4, $5)' ,
+	        [ user_id, game_name, 'repo', league_key, season ]
       );
       //app_log('info',"DB Result. : ", db_result.rows[0].getuserroster);
       app_log('info', "DB Result. get repo market : ", db_result.rows[0].get_market.status);
@@ -264,12 +272,16 @@ app.get('/auth/user/otrmarket', verifyJWT, async (req, res) => {
   const client = await db.pool.connect(); 
   try {
       const user_id = (req.user.user_id);
+      const game_name = (req.query.game_name);
+      const league_key = (req.query.league_key);
+      const season = (req.query.season);
 
-      //app_log('info',"Before get_market req.timezone : ",req.timezone);
       //DB call
+      app_log('info',"OtrMarket PAram. : ", user_id, ",", game_name, ", outright ," , league_key,",",season);
+
       const db_result = await queryWithTimezone ( client, req.timezone, 
-		'select get_market ( $1, $2, $3)' ,
-	        [ user_id, cxt_game_name, 'outright' ]
+		    'select get_market ( $1, $2, $3, $4, $5)' ,
+	        [ user_id, game_name, 'outright', league_key, season ]
       );
       //app_log('info',"DB Result. : ", db_result.rows[0].getuserroster);
       app_log('info',"DB Result. get outright market : ", db_result.rows[0].get_market.status);
@@ -296,7 +308,7 @@ app.get('/auth/user/cbids', verifyJWT, async (req, res) => {
 
       //DB call
       const db_result = await queryWithTimezone ( client, req.timezone, 
-		'select get_order_bidlist ( $1, $2, $3, $4)' ,
+		    'select get_order_bidlist ( $1, $2, $3, $4)' ,
 	        [ user_id, order_id, order_type, cxt_game_name ]
       );
       //app_log('info',"DB Result. : ", db_result.rows[0].getuserroster);
@@ -320,10 +332,15 @@ app.get('/auth/user/tradeb', verifyJWT, async (req, res) => {
   try {
 
       const user_id = (req.user.user_id);
+      const game_name = (req.query.game_name);
+      const league_key = (req.query.league_key);
+      const season = (req.query.season);
+
       //DB call
+      app_log('info',"get_trade_history : ", user_id, ",", game_name, ", " , league_key,",",season);
       const db_result = await queryWithTimezone ( client, req.timezone, 
-		'select get_trade_history ( $1, $2)' ,
-	        [ user_id, cxt_game_name ]
+		    'select get_trade_history ( $1, $2, $3, $4)' ,
+	        [ user_id, game_name, league_key, season ]
       );
       //app_log('info',"DB Result. : ", db_result.rows[0].getuserroster);
       app_log('info',"DB Result. get_trade_history : ", db_result.rows[0].get_trade_history.status);
@@ -458,7 +475,7 @@ app.post('/auth/user/posttrade', verifyJWT, async (req, res) => {
 
     //FIXME Why this?
     //const tenant_code = 'your_tenant'; // TODO: load dynamically
-    //const cxt_game_name = 'nfl'; // TODO: derive from context or config
+    //const game_name = 'nfl'; // TODO: derive from context or config
    
     //const timeNow = await queryWithTimezone(client, req.timezone, "SELECT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS TZ') AS local_time");
     //app_log('info',"DB Time (formatted):", timeNow.rows[0].local_time);
@@ -552,7 +569,7 @@ app.post('/auth/user/postplayertrade', verifyJWT, async (req, res) => {
 
     //FIXME Why this?
     //const tenant_code = 'your_tenant'; // TODO: load dynamically
-    //const cxt_game_name = 'nfl'; // TODO: derive from context or config
+    //const game_name = 'nfl'; // TODO: derive from context or config
    
     //const timeNow = await queryWithTimezone(client, req.timezone, "SELECT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS TZ') AS local_time");
     //app_log('info',"DB Time (formatted):", timeNow.rows[0].local_time);
@@ -666,7 +683,7 @@ app.post('/auth/user/postrepo', verifyJWT, async (req, res) => {
 
     //FIXME Why this?
     //const tenant_code = 'your_tenant'; // TODO: load dynamically
-    //const cxt_game_name = 'nfl'; // TODO: derive from context or config
+    //const game_name = 'nfl'; // TODO: derive from context or config
 
     const startDate = normalizeDateToUTC(start_date);
     const endDate = normalizeDateToUTC(end_date);
