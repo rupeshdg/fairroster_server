@@ -51,7 +51,15 @@ BEGIN
 		expires_at = EXCLUDED.expires_at,
 		updated_at = NOW();
 	
-	l_returnObj = ( select row_to_json(t) from ( select 						l_isNewUser as isnewuser,
+	if (not l_isNewUser) then 
+		l_isNewUser = (select not(count(*)>0) from fsr_league_users where user_id=l_user_uid);
+	end if;
+
+	if (not l_isNewUser) then 
+		l_isNewUser = (select not(count(*)>0) from fsr_roster where owner_id=l_user_uid);
+	end if;
+
+	l_returnObj = ( select row_to_json(t) from ( select l_isNewUser as isnewuser,
 						   l_user_uid as user_id,
 						   l_tenant_id as tenant_id ) t
 				  );

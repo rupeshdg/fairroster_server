@@ -267,9 +267,11 @@ CREATE TABLE fsr_stat_category (
     stat_abbr text not null,
     season text,	
 	stat_info jsonb , 	
-	UNIQUE (league_key, tenant_id, game_code, stat_id)
+	UNIQUE (tenant_id, game_code, stat_id,season)
 );
 alter table fsr_stat_category drop column league_key;
+ALTER TABLE fsr_stat_category
+ADD CONSTRAINT fsr_stat_category_ukey UNIQUE (tenant_id, game_code, stat_id,season);
 
 -- fsr_roster
 DROP TABLE IF EXISTS fsr_roster;

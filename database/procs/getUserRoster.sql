@@ -4,7 +4,9 @@ DROP FUNCTION  IF EXISTS  getUserRoster;
 CREATE OR REPLACE FUNCTION getUserRoster (
   in_tenant_code text,
   in_user_id uuid,
-  in_game TEXT default null     
+  in_game TEXT default null,
+  in_league_key text default null,
+  in_season text default null          
 )
 RETURNS JSONB AS $$
 DECLARE
@@ -25,13 +27,17 @@ BEGIN
 		
 	--Handle multi league, multi game approuch
 	select lu.league_key , lower((fl.league_info->'games'->0->>'code')::text) 
-			into l_league_key , l_game_code
-		from fsr_league_users lu 
-							inner join fsr_leagues fl on fl.league_key = lu.league_key
-							where lu.user_id = 	in_user_id
-							and fl.league_status='active'
-							and lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
-		;
+		into l_league_key , l_game_code
+	from fsr_league_users lu 
+	inner join fsr_leagues fl on fl.league_key = lu.league_key
+	where lu.user_id = 	in_user_id
+	and fl.league_status='active'
+	and case when in_game is not null then lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
+			else true end
+	and case when in_league_key is not null then fl.league_key = in_league_key
+			else true end
+	;
+
 	raise notice 'l_league_key %', l_league_key;
 	if ( l_league_key is null ) then
 		l_isError = true;
@@ -88,10 +94,11 @@ BEGIN
 		--								  and fs.game_code = lower(league_info->'games'->0->>'code')
 		inner join fsr_games fs on fs.tenant_id = fl.tenant_id
 									and lower(fs.game_info->>'code') = lower(league_info->'games'->0->>'code')
+									and case when in_season is not null then fs.game_info->>'season'=in_season else true end
 		where fl.league_key = l_league_key
 		and fl.tenant_id = l_tenant_id
 		) t ) ;
-		
+
 		insert into temp_team 
 		 select team_key, team_name, null
 		 from fsr_teams

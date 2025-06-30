@@ -1,9 +1,12 @@
 	DROP FUNCTION  IF EXISTS  getUserHome;
-	--select getUserHome('yahoo','00000000-0000-0000-0000-000000000101','football');
+	--select getUserHome('yahoo','00000000-0000-0000-0000-000000000105','baseball');
+	--select getUserHome('yahoo' , '00000000-0000-0000-0000-000000000105' , 'Football' , '461.l.10002','2025')
 	CREATE OR REPLACE FUNCTION getUserHome (
 	  in_tenant_code text,
 	  in_user_id uuid,
-	  in_game TEXT default null     
+	  in_game TEXT default null,
+	  in_league_key text default null,
+	  in_season text default null     
 	)
 	RETURNS JSONB AS $$
 	DECLARE
@@ -19,15 +22,18 @@
 	BEGIN
 
 		l_tenant_id = ( select tenant_id from fsr_tenant where code = in_tenant_code);	
-		
+		raise notice 'l_tenant_id %', l_tenant_id;
 		--Handle multi league, multi game approuch
 		select lu.league_key , lower((fl.league_info->'games'->0->>'code')::text) 
 			into l_league_key , l_game_code
 		from fsr_league_users lu 
-							inner join fsr_leagues fl on fl.league_key = lu.league_key
-							where lu.user_id = 	in_user_id
-							and fl.league_status='active'
-							and lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
+		inner join fsr_leagues fl on fl.league_key = lu.league_key
+		where lu.user_id = 	in_user_id
+		and fl.league_status='active'
+		and case when in_game is not null then lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
+				else true end
+		and case when in_league_key is not null then fl.league_key = in_league_key
+				else true end
 		;
 		
 		raise notice 'l_league_key %', l_league_key;
@@ -75,6 +81,7 @@
 										  -- and fs.game_code = lower(league_info->'games'->0->>'code')
 			inner join fsr_games fs on fs.tenant_id = fl.tenant_id
 									and lower(fs.game_info->>'code') = lower(league_info->'games'->0->>'code')
+									and case when in_season is not null then fs.game_info->>'season'=in_season else true end
 			where fl.league_key = l_league_key
 			and fl.tenant_id = l_tenant_id
 			) t ) ;
