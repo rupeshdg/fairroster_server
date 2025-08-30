@@ -1,6 +1,6 @@
 	DROP FUNCTION  IF EXISTS  getUserHome;
-	--select getUserHome('yahoo','00000000-0000-0000-0000-000000000105','baseball');
-	--select getUserHome('yahoo' , '00000000-0000-0000-0000-000000000105' , 'Football' , '461.l.10002','2025')
+	--select getUserHome('yahoo','00000000-0000-0000-0000-000000000102','baseball');
+	--select getUserHome('yahoo' , '00000000-0000-0000-0000-000000000102' , 'Football' , '461.l.10002','2025')
 	CREATE OR REPLACE FUNCTION getUserHome (
 	  in_tenant_code text,
 	  in_user_id uuid,

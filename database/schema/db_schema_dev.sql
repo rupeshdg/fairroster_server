@@ -1,3 +1,9 @@
+--Clone DB
+CREATE DATABASE fsr_db_bk WITH TEMPLATE fsr_db OWNER fsr_owner;
+CREATE DATABASE fsr_demo_v2 WITH TEMPLATE fsr_demo OWNER fsr_owner;
+drop DATABASE if EXISTS fsr_demo;
+CREATE DATABASE fsr_demo WITH TEMPLATE fsr_db OWNER fsr_owner;
+
 -- Enable UUID extension
 --CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
@@ -24,6 +30,8 @@ CREATE TYPE trade_status_enum AS ENUM ('executed', 'canceled','deleted', 'rolled
 CREATE TYPE bid_dir_enum AS ENUM ('up', 'down', 'at');
 CREATE TYPE market_type_enum AS ENUM ('cash', 'player');
 
+CREATE TYPE wallet_txntype_enum AS ENUM ('credit', 'debit');
+
 -- this safe 
 --ALTER TYPE your_enum_type ADD VALUE 'new_value';
 /*
@@ -48,17 +56,62 @@ DROP TYPE player_status_enum;
 ALTER TYPE player_status_enum_v2 RENAME TO player_status_enum;
 
 */
-DROP TABLE IF EXISTS  fsr_user_leagues;
+DROP TABLE IF EXISTS  fsr_tenant;
+DROP TABLE IF EXISTS  fsr_games;
+
+DROP TABLE IF EXISTS  fsr_user;
+DROP TABLE IF EXISTS  fsr_user_auth;
+DROP TABLE IF EXISTS  fsr_leagues;
+DROP TABLE IF EXISTS  fsr_league_users;
 DROP TABLE IF EXISTS  fsr_roster;
-DROP TABLE IF EXISTS  fsr_team;
+DROP TABLE IF EXISTS  fsr_roster_audit;
+DROP TABLE IF EXISTS  fsr_repo_roster;
+DROP TABLE IF EXISTS  fsr_teams;
+DROP TABLE IF EXISTS  fsr_team_managers;
+DROP TABLE IF EXISTS  fsr_players;
 DROP TABLE IF EXISTS  fsr_market;
 DROP TABLE IF EXISTS  fsr_market_bids;
+DROP TABLE IF EXISTS  fsr_market_offers;
 DROP TABLE IF EXISTS  fsr_player;
+DROP TABLE IF EXISTS  fsr_player_stats;
 DROP TABLE IF EXISTS  fsr_trade;
-DROP TABLE IF EXISTS  fsr_user_auth;
-DROP TABLE IF EXISTS  fsr_user;
-DROP TABLE IF EXISTS  fsr_tenant;
+DROP TABLE IF EXISTS  fsr_stat_category;
 
+
+--Manuel Setup
+--  Player Order per game code 
+--  PLayer Stats per game code
+--  Team abbr per league
+--  league_setting
+--
+--
+update fsr_games set game_settings = '{"player_limit": 15, "player_order": ["QB", "WR", "RB", "TE", "K", "DEF"]}'
+where game_info->>'code' = 'nfl';
+update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Passing":["Yds","TD","Int"]}, {"Rushing":["Att","Tds","TD"]}, {"Receiving":["Rec","Yds","TD"]}, {"Misc":["2Pt","Trgt"]}, {"Fum":["Fum"]}] }'
+where game_info->>'code' = 'nfl';
+
+update fsr_games set game_settings = '{"player_limit": 26, "player_order": ["C", "RP", "SP", "1B", "2B", "3B","OF","SS","Util"]}'
+where game_info->>'code' = 'mlb';
+update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Batting":["H/AB","R","1B","2B","3B","HR","RBI","SB","BB","HBP"]}, {"Pitching":["OUT","K","IP","W","SV","H","ER","BB"]} ]}'
+where game_info->>'code' = 'mlb';
+
+update fsr_leagues set league_settings = '{
+                        "rapid_order": true,
+                        "order_on_market": "1 day",
+                        "rapid_order_on_market": "30 min",
+                        "order_expiry_time": "23:59",
+                        "player_limit": 15
+}'::jsonb
+where league_key='461.l.10001';
+
+update fsr_leagues set league_settings = '{
+                        "rapid_order": true,
+                        "order_on_market": "1 day",
+                        "rapid_order_on_market": "30 min",
+                        "order_expiry_time": "23:59",
+                        "player_limit": 26
+                }'::jsonb
+where league_key='458.l.10004';
 
 -- fsr_tenant
 CREATE TABLE fsr_tenant (
@@ -92,6 +145,20 @@ CREATE TABLE fsr_game_settings (
 insert into fsr_game_settings (game_code, tenant_id, game_name,settings) values ('nfl','00000000-0000-0000-0000-000000000001','football','{"player_order":["QB","WR","RB","TE","K","DEF"]}');
 */
 
+
+-- fsr_games
+DROP TABLE IF EXISTS fsr_games;
+CREATE TABLE fsr_games (
+    game_key TEXT NOT NULL,
+    tenant_id UUID NOT NULL, -- REFERENCES fsr_tenant(tenant_id),
+    game_info JSONB,
+    game_settings jsonb, 
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (game_key, tenant_id)
+);
+
+
 -- fsr_user
 CREATE TABLE fsr_user (
     user_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -124,52 +191,8 @@ CREATE TABLE fsr_user_auth (
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
--- fsr_games
-DROP TABLE IF EXISTS fsr_games;
-CREATE TABLE fsr_games (
-    game_key TEXT NOT NULL,
-    tenant_id UUID NOT NULL, -- REFERENCES fsr_tenant(tenant_id),
-    game_info JSONB,
-    game_settings jsonb, 
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (game_key, tenant_id)
-);
 
---Manuel Setup
---  Player Order per game code 
---  PLayer Stats per game code
---  Team abbr per league
---  league_setting
---
---
-update fsr_games set game_settings = '{"player_limit": 15, "player_order": ["QB", "WR", "RB", "TE", "K", "DEF"]}'
-where game_info->>'code' = 'nfl';
-update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Passing":["Yds","TD","Int"]}, {"Rushing":["Att","Tds","TD"]}, {"Receiving":["Rec","Yds","TD"]}, {"Misc":["2Pt","Trgt"]}, {"Fum":["Fum"]}] }'
-where game_info->>'code' = 'nfl';
 
-update fsr_games set game_settings = '{"player_limit": 26, "player_order": ["C", "RP", "SP", "1B", "2B", "3B","OF","SS","Util"]}'
-where game_info->>'code' = 'mlb';
-update fsr_games set game_settings = game_settings || '{"player_stats": [ {"Batting":["H/AB","R","1B","2B","3B","HR","RBI","SB","BB","HBP"]}, {"Pitching":["OUT","K","IP","W","SV","H","ER","BB"]} ]}'
-where game_info->>'code' = 'mlb';
-
-update fsr_leagues set league_settings = '{
-                        "rapid_order": true,
-                        "order_on_market": "1 day",
-                        "rapid_order_on_market": "30 min",
-                        "order_expiry_time": "23:59",
-                        "player_limit": 15
-}'::jsonb
-where league_key='458.l.10004';
-
-update fsr_leagues set league_settings = '{
-                        "rapid_order": true,
-                        "order_on_market": "1 day",
-                        "rapid_order_on_market": "30 min",
-                        "order_expiry_time": "23:59",
-                        "player_limit": 26
-                }'::jsonb
-where league_key='458.l.10004';
 
 -- fsr_leagues
 DROP TABLE IF EXISTS fsr_leagues;
@@ -208,6 +231,8 @@ CREATE TABLE fsr_teams (
   team_abbr text,  
   team_name TEXT,  
   team_info jsonb,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(team_key, tenant_id)
 );
 
@@ -239,6 +264,8 @@ CREATE TABLE fsr_player (
     is_on_roster BOOLEAN DEFAULT true,
 	player_status player_status_enum not null,
 	player_info jsonb, --includes meta	
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
 	UNIQUE (player_key, league_key, tenant_id)
 );
 alter table fsr_player add column is_on_roster boolean default true;
@@ -253,6 +280,8 @@ CREATE TABLE fsr_player_stats (
     player_points numeric,    
 	player_rank numeric,    	
 	stats jsonb, --includes stats
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
 	UNIQUE (player_key, league_key, tenant_id, season)
 );
 alter table fsr_player_stats rename column player_stats to stats;
@@ -398,3 +427,28 @@ CREATE TABLE fsr_trades (
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
+
+CREATE TABLE fsr_wallets (
+  tenant_id UUID NOT NULL,
+  league_key TEXT not null,
+  user_id UUID not null,
+  currency text  default 'USD',
+  balance NUMERIC(12, 2) DEFAULT 0,
+  updated_at TIMESTAMP DEFAULT now(),
+  created_at TIMESTAMP DEFAULT now(),
+  PRIMARY KEY (tenant_id, league_key, user_id,currency)
+);
+
+-- wallet transactions
+CREATE TABLE fsr_wallet_txns (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id UUID NOT NULL,
+  league_key TEXT not null,
+  user_id UUID not null,
+  currency text  default 'USD',
+  txntype wallet_txntype_enum not null,
+  amount NUMERIC(12, 2) NOT NULL,
+  description TEXT,
+  updated_at TIMESTAMP DEFAULT now(),
+  created_at TIMESTAMP DEFAULT now()
+);

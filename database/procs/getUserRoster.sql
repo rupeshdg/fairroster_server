@@ -1,6 +1,6 @@
 DROP FUNCTION  IF EXISTS  getUserRoster;
 --select getUserRoster('yahoo','00000000-0000-0000-0000-000000000101','football');
---select getUserRoster('yahoo','00000000-0000-0000-0000-000000000105','baseball');
+--select getUserRoster('yahoo','00000000-0000-0000-0000-000000000102','football','461.l.10001','2025');
 CREATE OR REPLACE FUNCTION getUserRoster (
   in_tenant_code text,
   in_user_id uuid,
@@ -44,10 +44,12 @@ BEGIN
 	end if;
 	
 	if ( not l_isError ) then 
-		select manager_name, team_key into l_team_mgr, l_team_key
-		from fsr_team_managers 
-			where tenant_id=l_tenant_id
-			and manager_uid = ( select user_guid 
+		select ftm.manager_name, ftm.team_key into l_team_mgr, l_team_key
+		from fsr_team_managers ftm 
+		inner join fsr_teams ft on ft.team_key = ftm.team_key
+			where ftm.tenant_id=l_tenant_id
+			and ft.league_key = l_league_key
+			and ftm.manager_uid = ( select user_guid 
 								from fsr_user 
 								where user_id=in_user_id)
 		;
