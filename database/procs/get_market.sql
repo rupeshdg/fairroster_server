@@ -1,5 +1,5 @@
 DROP FUNCTION  IF EXISTS  get_market;
---select get_market('00000000-0000-0000-0000-000000000101','football','outright');
+--select get_market('00000000-0000-0000-0000-000000000102','football','outright', '461.l.10001' , '2025');
 CREATE OR REPLACE FUNCTION get_market (
   in_user_id uuid,
   in_game TEXT default null,
@@ -75,7 +75,7 @@ BEGIN
 		and fl.tenant_id = l_tenant_id ) t )
 		;
 		
-		l_expiryTime = ( select 
+		l_expiryTime = ( select distinct 
                 (fl.league_settings->>'order_expiry_time')		
 			from fsr_leagues fl 
 			inner join fsr_games fs on fs.tenant_id = fl.tenant_id

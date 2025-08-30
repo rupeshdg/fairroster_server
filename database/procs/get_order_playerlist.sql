@@ -23,12 +23,8 @@ BEGIN
 
 	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_user_id);
 	
-	l_league_key = ( select lu.league_key from fsr_league_users lu 
-						inner join fsr_leagues fl on fl.league_key = lu.league_key
-						where lu.user_id = 	in_user_id
-						and fl.league_status='active'
-						and lower((fl.league_info->'games'->0->>'name')::text) = lower(in_game)
-					);
+	l_league_key = ( select league_key from fsr_market where order_id=in_order_id);
+
 	raise notice 'l_tenant_id %', l_tenant_id;
 	raise notice 'l_league_key %', l_league_key;
 	if ( l_league_key is null ) then

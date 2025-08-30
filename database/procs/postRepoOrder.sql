@@ -22,7 +22,25 @@ DECLARE
 	l_errMsg text;
 BEGIN
 	
-
+	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_order_by);
+	if ( l_tenant_id is null ) then
+		l_errMsg='User not linked with any platform.';
+		l_isError=true;	
+	end if;
+	
+	l_league_key = (select ft.league_key from fsr_user fu		
+		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
+		inner join fsr_teams ft on ft.team_key = ftm.team_key 
+		inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
+		where fu.user_id = in_order_by
+		and fp.player_key= in_player_key
+		and ft.id=in_team_id
+	);
+	
+	if ( l_league_key is null ) then
+		l_errMsg='User not linked with valid league.';
+		l_isError=true;	
+	end if;
 	
 	if ( in_order_by is null or 
 		( select not(count(*)>0) from fsr_user where user_id=in_order_by)  or
@@ -36,9 +54,9 @@ BEGIN
 		l_errMsg='Team not found on Fantasy Repo';
 		l_isError=true;
 	elsif ( in_player_key is null or 
-		( select not(count(*)>0) from fsr_player where player_key=in_player_key) or
-		( select not(count(*)>0) from fsr_teams where team_key=(
-			select player_info->>'team_key' from fsr_player where player_key=in_player_key))
+		( select not(count(*)>0) from fsr_player where player_key=in_player_key and league_key=l_league_key) or
+		( select not(count(*)>0) from fsr_teams where  team_key=(
+			select player_info->>'team_key' from fsr_player where league_key=l_league_key and player_key=in_player_key))
 	) then 
 		l_errMsg='Player not found or not on Team';
 		l_isError=true;
@@ -71,25 +89,7 @@ BEGIN
 	end if;
 	
 	
-	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_order_by);
-	if ( l_tenant_id is null ) then
-		l_errMsg='User not linked with any platform.';
-		l_isError=true;	
-	end if;
 	
-	l_league_key = (select ft.league_key from fsr_user fu		
-		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
-		inner join fsr_teams ft on ft.team_key = ftm.team_key 
-		inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
-		where fu.user_id = in_order_by
-		and fp.player_key= in_player_key
-		and ft.id=in_team_id
-	);
-	
-	if ( l_league_key is null ) then
-		l_errMsg='User not linked with valid league.';
-		l_isError=true;	
-	end if;
 		
 	if ( not l_isError ) then 	
 

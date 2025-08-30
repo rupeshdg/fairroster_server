@@ -41,9 +41,9 @@ BEGIN
 		l_errMsg='Team not found on Fantasy Repo';
 		l_isError=true;
 	elsif ( in_player_key is null or 
-		( select not(count(*)>0) from fsr_player where player_key=in_player_key) or
-		( select not(count(*)>0) from fsr_teams where team_key=(
-			select player_info->>'team_key' from fsr_player where player_key=in_player_key))
+		( select not(count(*)>0) from fsr_player where player_key=in_player_key and league_key=in_league_key) or
+		( select not(count(*)>0) from fsr_teams where  team_key=(
+			select player_info->>'team_key' from fsr_player where league_key=in_league_key and player_key=in_player_key))
 	) then 
 		l_errMsg='Player not found or not on Team';
 		l_isError=true;

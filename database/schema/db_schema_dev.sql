@@ -102,16 +102,21 @@ update fsr_leagues set league_settings = '{
                         "order_expiry_time": "23:59",
                         "player_limit": 15
 }'::jsonb
-where league_key='461.l.10001';
+where league_key in ('461.l.10001','461.l.10002');
 
 update fsr_leagues set league_settings = '{
                         "rapid_order": true,
                         "order_on_market": "1 day",
                         "rapid_order_on_market": "30 min",
                         "order_expiry_time": "23:59",
-                        "player_limit": 26
+                        "player_limit": 23
                 }'::jsonb
 where league_key='458.l.10004';
+
+--set up a team abbrivations
+update fsr_teams set team_abbr='TOS' where id=3;
+update fsr_teams set team_abbr='SBW' where id=4;
+
 
 -- fsr_tenant
 CREATE TABLE fsr_tenant (
