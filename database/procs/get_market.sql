@@ -1,5 +1,6 @@
 DROP FUNCTION  IF EXISTS  get_market;
 --select get_market('00000000-0000-0000-0000-000000000102','football','outright', '461.l.10001' , '2025');
+--select get_market('00000000-0000-0000-0000-000000000104','football','outright', '461.l.10003' , '2025');
 CREATE OR REPLACE FUNCTION get_market (
   in_user_id uuid,
   in_game TEXT default null,
@@ -72,7 +73,8 @@ BEGIN
 		inner join fsr_teams ft on ft.league_key = fl.league_key	
 		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid and ftm.team_key = ft.team_key
 		where fl.league_key = l_league_key
-		and fl.tenant_id = l_tenant_id ) t )
+		and fl.tenant_id = l_tenant_id
+		and fu.user_id = in_user_id ) t )
 		;
 		
 		l_expiryTime = ( select distinct 
@@ -152,8 +154,7 @@ BEGIN
 					lower(in_mkttype) = 'repo' AND fm.order_type IN ('pvc'::order_type_enum, 'pvp'::order_type_enum)
 				))
 			;
-		
-		
+				
 			update TEMP_MARKET tx set player_info = ( select row_to_json(t) from ( 	select 
 					(case when tx.is_on_team then false else true end) as is_accepting_bid ,
 					tx.is_on_team,
@@ -171,7 +172,9 @@ BEGIN
 					(fp.player_info->'headshot'->>'url') as headshots,
 					(fp.player_info->>'uniform_number')::text as uniform_number		
 				from fsr_player fp
-				inner join fsr_player_stats fs on fs.player_key = fp.player_key and fs.league_key = fp.league_key and fs.tenant_id = fp.tenant_id
+				inner join fsr_player_stats fs on fs.player_key = fp.player_key 
+												and fs.league_key = fp.league_key 
+												and fs.tenant_id = fp.tenant_id
 				where fp.id = tx.player_id
 				and fp.league_key = l_league_key
 				and fp.tenant_id = l_tenant_id 
@@ -194,7 +197,9 @@ BEGIN
 					(fp.player_info->'headshot'->>'url') as headshots,
 					(fp.player_info->>'uniform_number')::text as uniform_number		
 				from fsr_player fp
-				inner join fsr_player_stats fs on fs.player_key = fp.player_key and fs.league_key = fp.league_key and fs.tenant_id = fp.tenant_id
+				inner join fsr_player_stats fs on fs.player_key = fp.player_key 
+												 and fs.league_key = fp.league_key 
+												 and fs.tenant_id = fp.tenant_id
 				where tx.market_type = 'player'::market_type_enum
 				AND fp.id = ANY (
 									SELECT jsonb_array_elements_text(offer_info->'player_list')::int
@@ -229,6 +234,7 @@ BEGIN
 											SELECT jsonb_array_elements_text(bid_info->'player_list')::int
 											FROM fsr_market_bids
 											WHERE order_id = tx.order_id
+											and bid_status = 'pending'::fb_status_enum
 											order by bid_at desc limit 1
 										)										
 						and fp.league_key = l_league_key

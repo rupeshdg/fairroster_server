@@ -1,5 +1,7 @@
 DROP FUNCTION  IF EXISTS  post_player_bid;
---select post_player_bid('00000000-0000-0000-0000-000000000101',20, 268, 34, 'outright', 40);
+
+--select post_player_bid('461.l.10001','00000000-0000-0000-0000-000000000103',3,ARRAY[263],16,'pvp','player');
+
 CREATE OR REPLACE FUNCTION post_player_bid (
   in_league_key text,
   in_user_id uuid,

@@ -1,5 +1,5 @@
 DROP FUNCTION  IF EXISTS  get_order_bidlist;
---select get_order_bidlist('00000000-0000-0000-0000-000000000101',20,'outright','football');
+--select get_order_bidlist('00000000-0000-0000-0000-000000000102',2,'outright','football');
 CREATE OR REPLACE FUNCTION get_order_bidlist (
   in_user_id uuid,
   in_order_id int ,
@@ -131,20 +131,23 @@ BEGIN
 						inner join fsr_player_stats fs on fs.player_key = fp.player_key 
 											and fs.league_key = fp.league_key 
 											and fs.tenant_id = fp.tenant_id
-						where fp.id = ANY (
+						where 
+						 	fp.league_key = l_league_key
+						and fp.tenant_id = l_tenant_id 
+						and fp.id = ANY (
 											SELECT jsonb_array_elements_text(bid_info->'player_list')::int
 											FROM fsr_market_bids
 											WHERE order_id = fmb.order_id
 											and bid_id = fmb.bid_id
 										)
-						and fp.league_key = l_league_key
-						and fp.tenant_id = l_tenant_id 
+
 						) tt ) 
 					as player_list	
 				from fsr_market_bids fmb
+				inner join fsr_market fm on fm.order_id = fmb.order_id
 				inner join fsr_user fu on fu.user_id = fmb.bidder_id		
 				inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid
-				inner join fsr_teams ft on ft.team_key = ftm.team_key
+				inner join fsr_teams ft on ft.team_key = ftm.team_key and ft.league_key = fm.league_key
 				where fmb.order_id = tx.order_id
 				and fmb.bid_status = 'pending'::fb_status_enum
 				and fmb.player_fsrteam_id = tx.player_fsrteam_id
