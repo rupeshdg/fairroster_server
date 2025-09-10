@@ -12,7 +12,7 @@ import { getUserRoster } from './yahoo_data/player_data.js';
 import { verifyJWT } from './middleware/authJWT.js';
 import { getYahooFantasyClient } from './utils/yahooTokenManager.js';
 import { app_log }  from './utils/logger.js';
-import { syncYahooData } from './lib/yahooDataSync.js';
+import { syncYahooData, syncYahooStats } from './lib/yahooDataSync.js';
 import  db  from './db/index.js';
 import  { queryWithTimezone, normalizeDateToUTC }  from './db/dbutils.js';
 
@@ -92,11 +92,15 @@ app.get('/auth/callback', (req, res) => {
       const userId = db_result.rows[0].create_user.user_id;
       const tenantId = db_result.rows[0].create_user.tenant_id;
 
-      //if  ( db_result.rows[0].create_user.isnewuser ){
+      if  ( db_result.rows[0].create_user.isnewuser ){
 	      //sycn yahoo data for the user now.
         app_log('info',"Running tenant synch for user_id : ", userId);
         const synch_status = await syncYahooData( userId, game_list, tenant_code); 
-      //}
+      }
+      else {
+        app_log('info',"Running stats synch : ", userId);
+        const synch_status = await syncYahooStats( userId, game_list, tenant_code);         
+      }
 
       const userPayload = {
         user_id : userId
@@ -130,12 +134,15 @@ app.get('/auth/user/appconfig', verifyJWT, async (req, res) => {
 
       //DB call
       const db_result = await client.query (
-		'select get_app_config ($1, $2, $3)' ,
+		      'select get_app_config ($1, $2, $3)' ,
 	        [ tenant_code, user_id, game_name ]
       );
-      //app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config);
-      app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config.status);
-      
+      app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config);
+      //app_log('info',"DB Result. get_app_config : ", db_result.rows[0].get_app_config.status);
+    
+      app_log('info',"Running stats synch  : ", user_id);
+      const synch_status = await syncYahooStats( user_id, game_list, tenant_code);    
+
       res.json( { app_config:  db_result.rows[0].get_app_config} );
 
   } catch (err) {
@@ -247,7 +254,7 @@ app.get('/auth/user/repomarket', verifyJWT, async (req, res) => {
       const season = (req.query.season);
 
       //DB call
-      app_log('info',"RepoMarket PAram. : ", user_id, ",", game_name, ", outright ," , league_key,",",season);
+      app_log('info',"RepoMarket PAram. : ", user_id, ",", game_name, ", repo ," , league_key,",",season);
 
       const db_result = await queryWithTimezone ( client, req.timezone, 
 		    'select get_market ( $1, $2, $3, $4, $5)' ,
@@ -785,6 +792,9 @@ app.post('/auth/user/postbid', verifyJWT, async (req, res) => {
 		drop_player_list
 	      ]
 	    );
+    	const response = db_result.rows?.[0]?.post_cash_bid;
+    	app_log('info','DB post_cash_bid result:', response);
+    	res.json({ cash_bid: response });
     }
     else {
 	    db_result = await client.query(
@@ -800,13 +810,10 @@ app.post('/auth/user/postbid', verifyJWT, async (req, res) => {
 		drop_player_list
 	      ]
 	    );
+    	const response = db_result.rows?.[0]?.post_player_bid;
+    	app_log('info','DB post_player_bid result:', response);
+    	res.json({ player_bid: response });
     }
-
-    const response = db_result.rows?.[0]?.post_cash_bid;
-
-    app_log('info','DB post_repo_order result:', response);
-
-    res.json({ cash_bid: response });
 
   } catch (err) {
     console.error('cash_bid error:', err);
