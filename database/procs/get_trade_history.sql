@@ -1,5 +1,6 @@
 DROP FUNCTION  IF EXISTS  get_trade_history;
 --select get_trade_history('00000000-0000-0000-0000-000000000101','football');
+--select get_trade_history('00000000-0000-0000-0000-000000000103','Football','461.l.10001','2025');
 CREATE OR REPLACE FUNCTION get_trade_history (
   in_user_id uuid,
   in_game TEXT default null ,
@@ -65,7 +66,7 @@ BEGIN
 			
 	if ( not l_isError ) then 
 			  
-		l_league_info = ( select row_to_json(t) from (select 
+		l_league_info = ( select row_to_json(t) from (select distinct 
 			(case when upper(fl.league_info->'games'->0->'leagues'->0->>'name') = 'RBC CFG FFBL'
 				then 'Fantasy Sports Repo' ELSE fl.league_info->'games'->0->'leagues'->0->>'name' END ) as league_name ,
 			fl.league_info->'games'->0->>'code' as game_code ,
@@ -74,11 +75,12 @@ BEGIN
 		from fsr_leagues fl 
 		inner join fsr_league_users flu on flu.league_key = fl.league_key 
 									and flu.tenant_id = fl.tenant_id
-									and flu.role = 'manager'
+									--and flu.role = 'manager'
 		inner join fsr_user fu on fu.user_id = flu.user_id		
 		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid
 		where fl.league_key = l_league_key
-		and fl.tenant_id = l_tenant_id ) t )
+		and fl.tenant_id = l_tenant_id 
+		and fu.user_id = in_user_id ) t )
 		;
 		
 
@@ -141,17 +143,32 @@ BEGIN
 			and fmb.bid_status = 'accepted'::fb_status_enum
 			;
 				
-			update TEMP_TRADES tx set bid_list = ( select jsonb_agg(ttt) from ( 	select 
-					ft.team_abbr as bidder_team, 
-					fmb.bid_price,
-					fmb.bid_status,
-					TO_CHAR(fmb.bid_at, 'MM-DD-YYYY HH24:MI TZ') as bid_at		
-				from fsr_market_bids fmb
-				inner join fsr_user fu on fu.user_id = fmb.bidder_id		
-				inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid
-				inner join fsr_teams ft on ft.team_key = ftm.team_key
-				where fmb.order_id = tx.order_id
-				and fmb.player_fsrteam_id = tx.player_fsrteam_id
+			update TEMP_TRADES tx set bid_list = ( select jsonb_agg(ttt) from ( 	
+				SELECT 
+				fmb.bid_id,
+				fmb.order_id,
+				fmb.bid_price,
+				fmb.bid_status,
+				TO_CHAR(fmb.bid_at, 'MM-DD-YYYY HH24:MI TZ') AS bid_at,
+				ft.team_abbr as bidder_team,
+				fp.id AS player_id,
+				fp.player_name
+				FROM fsr_market_bids fmb
+				-- expand JSON first (so it doesn’t multiply later)
+				CROSS JOIN LATERAL jsonb_array_elements_text(fmb.bid_info -> 'player_list') AS elem(player_id)
+				INNER JOIN fsr_player fp ON fp.id = elem.player_id::int
+				-- find unique team per bidder (avoid multi-team joins)
+				LEFT JOIN (
+				SELECT DISTINCT ON (ftm.manager_uid)
+					ftm.manager_uid,
+					ft.team_abbr
+				FROM fsr_team_managers ftm
+				INNER JOIN fsr_teams ft ON ft.team_key = ftm.team_key
+				ORDER BY ftm.manager_uid, ft.team_abbr
+				) AS ft ON ft.manager_uid = (SELECT user_guid FROM fsr_user WHERE user_id = fmb.bidder_id)
+
+				WHERE fmb.order_id = 4
+				ORDER BY fmb.bid_at DESC, fp.id
 				) ttt );
 		
 		l_trade_info = ( select jsonb_agg(t) from ( select * from TEMP_TRADES ) t );

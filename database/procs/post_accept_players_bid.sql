@@ -93,8 +93,8 @@ BEGIN
 		-- Expire all other bids
 		--
 		update fsr_market_bids fmb set bid_status = 'expired'::fb_status_enum, updated_at=now()
-		where fmb.order_id != in_order_id
-		and fmb.bid_id = in_bid_id
+		where fmb.order_id = in_order_id
+		and fmb.bid_id != l_bidWinnerId
 		;
 							
 		update fsr_market_offers fmf set offer_status = 'accepted'::fb_status_enum , updated_at=now()
