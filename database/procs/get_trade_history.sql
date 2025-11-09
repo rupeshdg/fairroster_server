@@ -90,6 +90,7 @@ BEGIN
 				fm.order_id,
 				fm.order_type,
 				fm.orderby_type,
+				fm.market_type,
 				ftf.team_abbr as player_team_abbr,
 				null as winner_team_abbr,
 				fp.player_name,
