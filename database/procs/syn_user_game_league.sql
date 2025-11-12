@@ -13,8 +13,7 @@ DECLARE
 BEGIN
 
 	l_tenant_id = ( select tenant_id from fsr_tenant where code = in_tenant_code);	
-	
-    
+
 	INSERT INTO fsr_games (game_key, tenant_id,  game_info)
 	VALUES (in_game_info->'game_key', l_tenant_id, in_game_info::jsonb)
 	ON CONFLICT (game_key, tenant_id) DO UPDATE
@@ -36,7 +35,31 @@ BEGIN
 	VALUES (in_league_key, l_tenant_id, in_user_id, 'user'::league_role_enum)
 	ON CONFLICT (league_key, user_id) DO NOTHING;
 	
+
+	if ( lower(in_game_info->>'game_code') = 'nfl') then
+			--nfl
+			update fsr_leagues set league_settings = '{
+									"rapid_order": true,
+									"order_on_market": "1 day",
+									"rapid_order_on_market": "30 min",
+									"order_expiry_time": "23:59",
+									"player_limit": 15
+			}'::jsonb
+			where league_key = l_league_key;
+	end if;
+
+	if ( lower(in_game_info->>'game_code') = 'mlb') then
+		update fsr_leagues set league_settings = '{
+                        "rapid_order": true,
+                        "order_on_market": "1 day",
+                        "rapid_order_on_market": "30 min",
+                        "order_expiry_time": "23:59",
+                        "player_limit": 23
+                }'::jsonb
+		where league_key = l_league_key;
+	end if;
+
 	RETURN l_tenant_id;
-    
+
 END;
 $$ LANGUAGE plpgsql;
