@@ -43,7 +43,7 @@ BEGIN
 	
 	if ( not l_isError ) then 
 		CREATE TEMP TABLE temp_orders ON COMMIT DROP AS
-				select tenant_id, league_key, order_id, order_type, market_type, orderby_type 
+				select tenant_id, league_key, order_id, order_type, market_type
 				from fsr_market 
 				where order_status = 'open'::order_status_enum
 				and order_expiry < l_expiryDts

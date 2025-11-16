@@ -34,7 +34,7 @@ BEGIN
 	
 	if ( not l_isError ) then 
 		CREATE TEMP TABLE temp_return_offers ON COMMIT DROP AS
-				select fm.tenant_id, fm.league_key, fm.order_id, fm.order_type, fm.orderby_type,
+				select fm.tenant_id, fm.league_key, fm.order_id, fm.order_type,
                         fmf.offer_id, fmf.offered_by as lended_by, 
                         fmf.offer_player_key as player_key, fmf.end_date as return_date,
                         fmb.bid_id, fmb.bidder_id as borrowed_by,

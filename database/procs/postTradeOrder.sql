@@ -1,7 +1,8 @@
 DROP FUNCTION  IF EXISTS  post_trade_order;
 --select post_trade_order('00000000-0000-0000-0000-000000000101','football');
 CREATE OR REPLACE FUNCTION post_trade_order (
-  in_order_by uuid,
+  in_initiator_id uuid,
+  in_owner_id uuid,
   in_team_id int,
   in_player_key text,
   in_order_type text,
@@ -14,39 +15,40 @@ DECLARE
 	l_league_key text;
 	l_order_id int;
 	l_offer_id int;
- 	l_orderby_type text;
 	l_return_obj jsonb;
 	l_isError boolean := false;
 	l_errMsg text;
 BEGIN
 	
 	
-	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_order_by);
+	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_initiator_id);
 	if ( l_tenant_id is null ) then
 		l_errMsg='User not linked with any platform.';
 		l_isError=true;	
 	end if;
 	
+	l_league_key = ( select league_key from fsr_roster 
+					where player_key = in_player_key
+					and team_key = ( select team_key from fsr_teams where id=in_team_id) 
+				);
 
-	l_league_key = (select ft.league_key from fsr_user fu		
-		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
-		inner join fsr_teams ft on ft.team_key = ftm.team_key 
-		inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
-		where fu.user_id = in_order_by
-		and fp.player_key = in_player_key
-		and ft.id = in_team_id
-	);
-	
+
 	if ( l_league_key is null ) then
 		l_errMsg='User not linked with valid league.';
 		l_isError=true;	
 	end if;
 	
-	if ( in_order_by is null or 
-		( select not(count(*)>0) from fsr_user where user_id=in_order_by)  or
-		( select not(count(*)>0) from fsr_league_users where user_id=in_order_by) 
+	if ( in_initiator_id is null or 
+		( select not(count(*)>0) from fsr_user where user_id=in_initiator_id)  or
+		( select not(count(*)>0) from fsr_league_users where user_id=in_initiator_id) 
 	) then 
 		l_errMsg='Invalid user to send trade on Fantasy Repo';
+		l_isError=true;
+	elsif ( in_owner_id is null or 
+		( select not(count(*)>0) from fsr_user where user_id=in_owner_id)  or
+		( select not(count(*)>0) from fsr_league_users where user_id=in_owner_id) 
+	) then 
+		l_errMsg='Invalid user to send offer on Fantasy Repo';
 		l_isError=true;
 	elsif ( in_team_id is null or 
 		( select not(count(*)>0) from fsr_teams where id=in_team_id) 
@@ -73,52 +75,39 @@ BEGIN
 		l_errMsg='Success';
 		l_isError=false;
 	end if;
-	
-	
-	
+		
 		
 	if ( not l_isError ) then 	
 
-		--Validate the player offer belong to user roster/team
-		if ( not l_isError and (select (count(ft.*)>0) from fsr_user fu		
-			inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
-			inner join fsr_teams ft on ft.team_key = ftm.team_key 
-			inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
-			where fu.user_id = in_order_by
-			and fp.player_key= in_player_key
-			and ft.id = in_team_id ) 
-		) then 
-			l_orderby_type = 'owner';
-		else 
-			l_orderby_type = 'nonowner';
-		end if;
-
 		--raise notice 'l_league_key %', l_league_key;
 		INSERT INTO fsr_market (tenant_id , league_key,
-								orderby_id , order_type, orderby_type,
+								initiator_id , owner_id, order_type,
 								order_status, order_expiry)
 		VALUES ( l_tenant_id, l_league_key,
-				in_order_by, in_order_type::order_type_enum, 
-				l_orderby_type::orderby_type_enum,
+				in_initiator_id, in_owner_id, in_order_type::order_type_enum, 
 				'open'::order_status_enum, in_expiry
 				)
 		RETURNING order_id INTO l_order_id
 		;
 	
 		INSERT INTO fsr_market_offers ( order_id , player_fsrteam_id, 
-										offered_by,offer_player_key, ask_price, 
+										offered_by, offer_player_key, ask_price, 
 										offer_status										
 									)
 		VALUES (	l_order_id, in_team_id, 
-					in_order_by, in_player_key, in_ask_price,
+					in_initiator_id, in_player_key, in_ask_price,
 					'pending'::fb_status_enum )
 		RETURNING offer_id INTO l_offer_id
 		;
+
+		if ( in_initiator_id != in_owner_id ) then
+			update fsr_market_offers set offered_to = in_owner_id where offer_id = l_offer_id;
+		end if;
 		--
 		--Update roster to show player on market.
 		--
 		update fsr_roster set is_on_market=true, updated_at=now()
-		where owner_id = in_order_by
+		where owner_id = in_initiator_id
 		and player_key = in_player_key
 		;
 		

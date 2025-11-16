@@ -63,7 +63,6 @@ BEGIN
 				fmf.offer_id,
 				fm.order_type,
 				fm.market_type,
-				fm.orderby_type,
 				ft.team_abbr as player_team_abbr,
 				fp.player_name,
 				fp.id as player_id,

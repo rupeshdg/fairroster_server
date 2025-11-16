@@ -92,10 +92,9 @@ BEGIN
 				fm.order_id,
 				fm.order_type,
 				fm.market_type,
-				fm.orderby_type,
-				fm.orderby_id,
+				fm.initiator_id,
 				fm.order_status,
-				ft.team_abbr,
+				ft.team_abbr, -- this is player team abbr
 				fp.player_name,
 				fp.id as player_id,
 				fmf.player_fsrteam_id ,
@@ -139,7 +138,8 @@ BEGIN
 				(l_myTeamId = ft.id)::boolean is_on_team,
 				'{}'::jsonb as player_info,
 				'{}'::jsonb as player_list,
-				'{}'::jsonb as bid_player_list
+				'{}'::jsonb as bid_player_list,
+				null as inititor_abbr
 			from fsr_market fm 
 			inner join fsr_market_offers fmf on fmf.order_id = fm.order_id
 			inner join fsr_teams ft on ft.id = fmf.player_fsrteam_id
@@ -154,7 +154,14 @@ BEGIN
 					lower(in_mkttype) = 'repo' AND fm.order_type IN ('pvc'::order_type_enum, 'pvp'::order_type_enum)
 				))
 			;
-				
+			
+			update TEMP_MARKET tx set inititor_abbr = ( select team_abbr from fsr_teams
+				where team_key = ( select distinct team_key from fsr_roster 
+									where owner_id = tx.initiator_id
+									and league_key = l_league_key
+									limit 1) )
+			;
+
 			update TEMP_MARKET tx set player_info = ( select row_to_json(t) from ( 	select 
 					(case when tx.is_on_team then false else true end) as is_accepting_bid ,
 					tx.is_on_team,
