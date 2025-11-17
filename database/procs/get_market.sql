@@ -142,11 +142,19 @@ BEGIN
 				null as inititor_abbr
 			from fsr_market fm 
 			inner join fsr_market_offers fmf on fmf.order_id = fm.order_id
-			inner join fsr_teams ft on ft.id = fmf.player_fsrteam_id
+			inner join fsr_teams ft on ft.id = fmf.player_fsrteam_id 
 			inner join fsr_player fp on fp.player_key = fmf.offer_player_key
-			where fm.order_status = 'open'::order_status_enum
-			and fp.league_key = l_league_key
-			and fp.tenant_id = l_tenant_id 
+			where  fp.league_key = l_league_key
+			and fp.tenant_id = l_tenant_id
+			and fm.order_status = ANY (
+									CASE 
+										WHEN fm.initiator_id != fm.owner_id 
+											AND fm.owner_id = in_user_id 
+										THEN ARRAY['open','pending_ack']::order_status_enum[]
+										ELSE ARRAY['open']::order_status_enum[]
+									END
+								)
+			
 			and ((
 					lower(in_mkttype) = 'outright' AND fm.order_type = 'outright'::order_type_enum
 				)

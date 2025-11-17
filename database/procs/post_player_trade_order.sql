@@ -10,7 +10,8 @@ CREATE OR REPLACE FUNCTION post_player_trade_order (
   in_order_type text,  
   in_expiry TIMESTAMPTZ ,
   in_start_date text default null,  
-  in_end_date text default null     
+  in_end_date text default null,
+  drop_player_list int[] default null     
 )
 RETURNS JSONB AS $$
 DECLARE	
@@ -18,6 +19,7 @@ DECLARE
 	l_league_key text;
 	l_order_id int;
 	l_offer_id int;
+	l_bid_id int;
 	l_return_obj jsonb;
 	l_isError boolean := false;
 	l_errMsg text;
@@ -102,7 +104,9 @@ BEGIN
 								order_status, order_expiry)
 		VALUES ( l_tenant_id, in_league_key,
 				in_initiator_id, in_owner_id, in_order_type::order_type_enum, 'player'::market_type_enum,
-				'open'::order_status_enum, in_expiry
+				(case when (in_initiator_id != in_owner_id) then 'pending_ack'::order_status_enum
+					else 'open'::order_status_enum end ),  
+				in_expiry
 				)
 		RETURNING order_id INTO l_order_id
 		;
@@ -110,40 +114,71 @@ BEGIN
 		if ( in_order_type = 'outright' ) then 
 			INSERT INTO fsr_market_offers ( order_id , player_fsrteam_id, 
 											offered_by, offer_status,
-											offer_player_key,offer_info
+											offer_player_key
 										)
 			VALUES (	l_order_id, in_team_id, 
-						in_initiator_id, 'pending'::fb_status_enum ,in_player_key,
-						(SELECT jsonb_build_object('player_list', to_jsonb(in_player_list)))
+						in_initiator_id, 'pending'::fb_status_enum ,
+						in_player_key						
 					)
 			RETURNING offer_id INTO l_offer_id
 			;
 		else 
 			INSERT INTO fsr_market_offers ( order_id , player_fsrteam_id, 
-											offered_by,  offer_status,offer_player_key,
-											start_date, end_date,		
-											offer_info
+											offered_by,  offer_status, offer_player_key,
+											start_date, end_date
 										)
 			VALUES (	l_order_id, in_team_id, 
 						in_initiator_id, 'pending'::fb_status_enum ,in_player_key,
-						in_start_date::TIMESTAMPTZ, in_end_date::TIMESTAMPTZ,		
-						(SELECT jsonb_build_object('player_list', to_jsonb(in_player_list)))
+						in_start_date::TIMESTAMPTZ, in_end_date::TIMESTAMPTZ
 					)
 			RETURNING offer_id INTO l_offer_id
 			;
 		end if;
 
 		if ( in_initiator_id != in_owner_id ) then
+		
 			update fsr_market_offers set offered_to = in_owner_id where offer_id = l_offer_id;
+		
+			INSERT INTO fsr_market_bids ( order_id , player_fsrteam_id, 
+										bidder_id,  
+										bid_status , bid_info										
+									)
+			VALUES (	l_order_id, in_team_id, 
+						in_initiator_id,'pending'::fb_status_enum,
+						(SELECT jsonb_build_object('player_list', to_jsonb(in_player_list))) 
+					)
+			RETURNING bid_id INTO l_bid_id
+			;
+
+			if ( drop_player_list is not null and (array_length(drop_player_list, 1) > 0 ) ) then
+				UPDATE fsr_market_bids
+					SET bid_info = jsonb_set(
+					COALESCE(bid_info, '{}'),  -- handle null bid_info
+					'{drop_player_list}',
+					to_jsonb(drop_player_list),
+					true  -- create key if it doesn't exist
+					)
+					WHERE bid_id = l_bid_id;
+			end if;
+
+			update fsr_roster set is_on_market=true, updated_at=now()
+			where owner_id = in_owner_id
+			and player_key in ( select player_key from fsr_player where id in  
+								( select * FROM unnest(in_player_list)))
+			;
+
+		else 
+			update fsr_market_offers set offer_info = (SELECT jsonb_build_object('player_list', to_jsonb(in_player_list))) 
+			where offer_id = l_offer_id;
+			--
+			--Update roster to show player on market.
+			--
+			update fsr_roster set is_on_market=true, updated_at=now()
+			where owner_id = in_initiator_id
+			and player_key in ( select player_key from fsr_player where id in  
+								( select * FROM unnest(in_player_list)))
+			;
 		end if;
-		--
-		--Update roster to show player on market.
-		--
-		update fsr_roster set is_on_market=true, updated_at=now()
-		where owner_id = in_initiator_id
-		and player_key in ( select player_key from fsr_player where id in  
-							( select * FROM unnest(in_player_list)))
-        ;
 		
 		l_return_obj = ( select row_to_json(x) from (
 						select 'success' as status ,

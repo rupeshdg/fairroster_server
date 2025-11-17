@@ -15,6 +15,7 @@ DECLARE
 	l_league_key text;
 	l_order_id int;
 	l_offer_id int;
+	l_bid_id int;
 	l_return_obj jsonb;
 	l_isError boolean := false;
 	l_errMsg text;
@@ -85,31 +86,56 @@ BEGIN
 								order_status, order_expiry)
 		VALUES ( l_tenant_id, l_league_key,
 				in_initiator_id, in_owner_id, in_order_type::order_type_enum, 
-				'open'::order_status_enum, in_expiry
+				(case when (in_initiator_id != in_owner_id) then 'pending_ack'::order_status_enum
+					else 'open'::order_status_enum end ),  
+				in_expiry
 				)
 		RETURNING order_id INTO l_order_id
 		;
 	
 		INSERT INTO fsr_market_offers ( order_id , player_fsrteam_id, 
-										offered_by, offer_player_key, ask_price, 
+										offered_by, offer_player_key,
 										offer_status										
 									)
 		VALUES (	l_order_id, in_team_id, 
-					in_initiator_id, in_player_key, in_ask_price,
+					in_initiator_id, in_player_key, 
 					'pending'::fb_status_enum )
 		RETURNING offer_id INTO l_offer_id
 		;
 
 		if ( in_initiator_id != in_owner_id ) then
 			update fsr_market_offers set offered_to = in_owner_id where offer_id = l_offer_id;
+
+			INSERT INTO fsr_market_bids ( order_id , player_fsrteam_id, 
+										bidder_id, bid_player_key, bid_price, 
+										bid_status										
+									)
+			VALUES (	l_order_id, in_team_id, 
+						in_initiator_id, in_player_key, in_ask_price,
+						'pending'::fb_status_enum )
+			RETURNING bid_id INTO l_bid_id
+			;
+
+			--
+			--Update roster to show player on market.
+			--
+			update fsr_roster set is_on_market=true, updated_at=now()
+			where owner_id = in_owner_id
+			and player_key = in_player_key
+			;
+
+		else 
+			 
+			update fsr_market_offers set ask_price = in_ask_price where offer_id = l_offer_id;
+			--
+			--Update roster to show player on market.
+			--
+			update fsr_roster set is_on_market=true, updated_at=now()
+			where owner_id = in_initiator_id
+			and player_key = in_player_key
+			;
 		end if;
-		--
-		--Update roster to show player on market.
-		--
-		update fsr_roster set is_on_market=true, updated_at=now()
-		where owner_id = in_initiator_id
-		and player_key = in_player_key
-		;
+		
 		
 		l_return_obj = ( select row_to_json(x) from (
 						select 'success' as status ,

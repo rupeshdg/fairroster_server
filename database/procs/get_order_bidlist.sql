@@ -39,7 +39,15 @@ BEGIN
 	  and fu.tenant_id = l_tenant_id
 	  and ft.league_key = l_league_key
 	;
-			
+/*
+	--alternate approuch
+	select distinct ft.id , ft.team_abbr 
+	from fsr_roster fr 
+	  inner join fsr_teams ft on ft.team_key = fr.team_key
+	where fr.owner_id = in_user_id
+	  and ft.league_key = l_league_key
+	;
+*/
 	if ( not l_isError ) then 
 			  
 		l_league_info = ( select row_to_json(t) from (select 
@@ -62,6 +70,7 @@ BEGIN
 				fm.order_id,
 				fmf.offer_id,
 				fm.order_type,
+				fm.order_status,
 				fm.market_type,
 				ft.team_abbr as player_team_abbr,
 				fp.player_name,
@@ -92,7 +101,14 @@ BEGIN
 			where fm.order_id = in_order_id
 			and fm.league_key = l_league_key
 			and fm.tenant_id = l_tenant_id 
-			and fm.order_status = 'open'::order_status_enum
+			and fm.order_status = ANY (
+									CASE 
+										WHEN fm.initiator_id != fm.owner_id 
+											AND fm.owner_id = in_user_id 
+										THEN ARRAY['open','pending_ack']::order_status_enum[]
+										ELSE ARRAY['open']::order_status_enum[]
+									END
+								)
 			and fm.order_type = in_order_type::order_type_enum
 			;
 /*			

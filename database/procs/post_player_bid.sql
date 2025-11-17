@@ -68,12 +68,11 @@ BEGIN
 	
 	
 	--Validate the player offer belong to user roster/team
-	if ( not l_isError and (select not(count(ft.*)>0) from fsr_user fu		
-			inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
-			inner join fsr_teams ft on ft.team_key = ftm.team_key 
+	if ( not l_isError and (select not(count(ft.*)>0) from fsr_roster fr		
+			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key
 			inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
-			where fu.user_id = in_user_id
-            and ft.league_key = in_league_key
+			where fr.owner_id = in_user_id
+            and fr.league_key = in_league_key
             and fp.id in ( select * FROM unnest(in_player_list)) 
 		    ) 
 	) then 

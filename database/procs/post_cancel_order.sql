@@ -36,11 +36,7 @@ BEGIN
 	end if;
 	
 	
-	l_league_key = (select ft.league_key from fsr_user fu		
-		inner join fsr_team_managers ftm on ftm.manager_uid = fu.user_guid 
-		inner join fsr_teams ft on ft.team_key = ftm.team_key 
-		where fu.user_id = in_user_id
-	);
+  l_league_key = ( select league_key from fsr_market where order_id=in_order_id);
 	
 	if ( not l_isError and l_league_key is null ) then
 		l_errMsg='User not linked with valid league.';
