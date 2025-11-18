@@ -11,7 +11,8 @@ CREATE OR REPLACE FUNCTION post_player_trade_order (
   in_expiry TIMESTAMPTZ ,
   in_start_date text default null,  
   in_end_date text default null,
-  drop_player_list int[] default null     
+  borrow_player_list int[] default null,
+  drop_player_list int[] default null           
 )
 RETURNS JSONB AS $$
 DECLARE	
@@ -88,7 +89,10 @@ BEGIN
 	end if;
 	
     raise notice 'in_player_list : %',in_player_list;
+    raise notice 'borrow_player_list : %',borrow_player_list;
 	
+
+
 	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_initiator_id);
 	if ( l_tenant_id is null ) then
 		l_errMsg='User not linked with any platform.';
@@ -114,25 +118,29 @@ BEGIN
 		if ( in_order_type = 'outright' ) then 
 			INSERT INTO fsr_market_offers ( order_id , player_fsrteam_id, 
 											offered_by, offer_status,
-											offer_player_key
+											offer_player_key , offer_info
 										)
 			VALUES (	l_order_id, in_team_id, 
 						in_initiator_id, 'pending'::fb_status_enum ,
-						in_player_key						
+						in_player_key ,
+						(SELECT jsonb_build_object('player_list', to_jsonb(in_player_list)))						
 					)
 			RETURNING offer_id INTO l_offer_id
 			;
 		else 
 			INSERT INTO fsr_market_offers ( order_id , player_fsrteam_id, 
 											offered_by,  offer_status, offer_player_key,
-											start_date, end_date
+											start_date, end_date, offer_info
 										)
 			VALUES (	l_order_id, in_team_id, 
 						in_initiator_id, 'pending'::fb_status_enum ,in_player_key,
-						in_start_date::TIMESTAMPTZ, in_end_date::TIMESTAMPTZ
+						in_start_date::TIMESTAMPTZ, in_end_date::TIMESTAMPTZ,
+						(SELECT jsonb_build_object('player_list', to_jsonb(in_player_list)))
 					)
 			RETURNING offer_id INTO l_offer_id
 			;
+			 
+			
 		end if;
 
 		if ( in_initiator_id != in_owner_id ) then
@@ -150,6 +158,20 @@ BEGIN
 			RETURNING bid_id INTO l_bid_id
 			;
 
+			if ( borrow_player_list is not null ) then
+				update fsr_market_offers set offer_info = (SELECT jsonb_build_object('player_list', to_jsonb(borrow_player_list))) 
+				where offer_id = l_offer_id;
+
+				--Put player on market even if offer pending_ack 
+				--That way the player will be highlighted on roster 
+				update fsr_roster set is_on_market=true, updated_at=now()
+				where owner_id = in_owner_id
+				and player_key in ( select player_key from fsr_player where id in  
+									( select * FROM unnest(borrow_player_list)))
+				;
+				
+			end if;
+
 			if ( drop_player_list is not null and (array_length(drop_player_list, 1) > 0 ) ) then
 				UPDATE fsr_market_bids
 					SET bid_info = jsonb_set(
@@ -160,24 +182,11 @@ BEGIN
 					)
 					WHERE bid_id = l_bid_id;
 			end if;
-
-			update fsr_roster set is_on_market=true, updated_at=now()
-			where owner_id = in_owner_id
-			and player_key in ( select player_key from fsr_player where id in  
-								( select * FROM unnest(in_player_list)))
-			;
-
+						
 		else 
 			update fsr_market_offers set offer_info = (SELECT jsonb_build_object('player_list', to_jsonb(in_player_list))) 
 			where offer_id = l_offer_id;
-			--
-			--Update roster to show player on market.
-			--
-			update fsr_roster set is_on_market=true, updated_at=now()
-			where owner_id = in_initiator_id
-			and player_key in ( select player_key from fsr_player where id in  
-								( select * FROM unnest(in_player_list)))
-			;
+			
 		end if;
 		
 		l_return_obj = ( select row_to_json(x) from (
