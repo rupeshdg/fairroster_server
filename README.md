@@ -8,7 +8,9 @@ It is a Node.js / Express server that:
 - syncs each user's leagues, teams, rosters and player stats from the Yahoo Fantasy API into PostgreSQL,
 - serves the market, order, bid and trade endpoints that the web client uses.
 
-Related repositories: the web client, [fairroster_webapp](https://github.com/rupeshdg/fairroster_webapp), and the database schema, [fairroster_db](https://github.com/rupeshdg/fairroster_db).
+This repository also contains the **PostgreSQL schema, stored functions and triggers** in [`database/`](database/). Most of the business logic lives there, as PL/pgSQL functions: order matching, bids, trades, borrow/return, rosters and user sign-up.
+
+The web client lives in a separate repository: [fairroster_webapp](https://github.com/rupeshdg/fairroster_webapp).
 
 ---
 
@@ -29,7 +31,7 @@ Related repositories: the web client, [fairroster_webapp](https://github.com/rup
 ### Prerequisites
 
 - Node.js 18 or later and npm
-- PostgreSQL 13 or later, with the application's schema and stored functions installed (see [Database](#database))
+- PostgreSQL 13 or later, with the `uuid-ossp` extension. Set up the schema and stored functions first (see [Database setup](#database-setup))
 - A Yahoo Developer app with **Fantasy Sports** read permission. Create one at <https://developer.yahoo.com/apps/> and set its redirect URI to `<your-server-url>/auth/callback`.
 
 ### Install and run
@@ -38,6 +40,7 @@ Related repositories: the web client, [fairroster_webapp](https://github.com/rup
 git clone https://github.com/rupeshdg/fairroster_server.git
 cd fairroster_server
 npm install
+# set up the database first, see "Database setup" below
 cp .env.example .env     # then fill in your values
 npm start                # starts the API on http://localhost:8080
 ```
@@ -71,9 +74,89 @@ All configuration comes from environment variables, normally set in a `.env` fil
 
 ## Database
 
-The server keeps users, OAuth tokens, rosters, orders, bids and trades in PostgreSQL. Most business logic is in **PostgreSQL stored functions** that the server calls, such as `create_user`, `validate_user` and `set_user_auth`. The schema, stored functions and setup steps are in the [fairroster_db](https://github.com/rupeshdg/fairroster_db) repository. Install them in your database before starting the server.
+The server keeps users, OAuth tokens, rosters, orders, bids and trades in PostgreSQL, and calls stored functions such as `create_user`, `validate_user` and `set_user_auth` for most operations. `db/dbutils.js` runs queries with the session time zone set to the caller's time zone, which the client sends in the `X-Time-Zone` header.
 
-`db/dbutils.js` runs queries with the session time zone set to the caller's time zone, which the client sends in the `X-Time-Zone` header.
+### Layout
+
+```
+database/
+├── schema/
+│   ├── db_schema_dev.sql   # current schema: enums, tables, setup data
+│   └── db_schema_prod.sql  # earlier, smaller version of the schema (kept for reference)
+├── procs/                  # stored functions, one per file
+└── triggers/               # roster audit trigger
+```
+
+### Database setup
+
+> **Note:** the schema files are working development scripts, not one-shot migrations. They contain `DROP TABLE` statements, commented-out experiments and optional setup sections. **Read through them before running anything**, and run the parts you need section by section.
+
+1. Create a database and an owner role. Use your own names and a strong password:
+
+   ```sql
+   CREATE ROLE fsr_owner LOGIN PASSWORD 'change-me';
+   CREATE DATABASE fsr_db OWNER fsr_owner;
+   \c fsr_db
+   CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+   ```
+
+2. Create the enums and tables from [`database/schema/db_schema_dev.sql`](database/schema/db_schema_dev.sql). Skip the "Clone DB" statements at the top; they're only for copying an existing database.
+
+3. Insert a tenant row for your platform. Put your own OAuth redirect URL in `platform_auth_info`, and **keep real client secrets out of SQL files**:
+
+   ```sql
+   INSERT INTO fsr_tenant (name, code, platform_auth_info)
+   VALUES ('Yahoo Fantasy Sports', 'yahoo',
+           '{"redirect_url": "https://your-server.example.com/auth/callback"}');
+   ```
+
+4. Load the stored functions and the trigger:
+
+   ```bash
+   for f in database/procs/*.sql; do psql -d fsr_db -f "$f"; done
+   psql -d fsr_db -f database/triggers/trg_def_fsr_roster   # trigger function
+   psql -d fsr_db -f database/triggers/trg_fun_fsr_roster   # CREATE TRIGGER on fsr_roster
+   ```
+
+5. Optionally, apply the game and league settings from the "Manual Setup" section of the schema, such as player order, stat categories and league rules.
+
+Then set the `PG*` variables in `.env` to point the server at the database.
+
+### Data model
+
+| Table | Holds |
+|---|---|
+| `fsr_tenant` | Fantasy platforms (for example Yahoo) and their OAuth settings |
+| `fsr_user`, `fsr_user_auth` | Users and their platform OAuth tokens |
+| `fsr_games`, `fsr_game_settings`, `fsr_stat_category` | Games (NFL, MLB, and so on), seasons and stat categories |
+| `fsr_leagues`, `fsr_league_users` | Leagues and league membership |
+| `fsr_teams`, `fsr_team_managers` | Fantasy teams and their managers |
+| `fsr_player`, `fsr_player_stats` | Players and their stats |
+| `fsr_roster`, `fsr_repo_roster`, `fsr_roster_audit` | Rosters, borrowed/lent players, roster history |
+| `fsr_market`, `fsr_market_offers`, `fsr_market_bids` | Orders on the market, their offered players, and bids |
+| `fsr_trades` | Executed trades |
+| `fsr_wallets`, `fsr_wallet_txns` | User wallet balances and transactions |
+
+Order types are `pvc` (player vs cash), `pvp` (player vs player) and `outright`.
+
+### Stored functions
+
+| Function | Purpose |
+|---|---|
+| `create_user`, `validate_user`, `set_user_auth` | Sign-up or login, token lookup, token refresh |
+| `syn_user_game_league` | Store a user's games and leagues synced from the platform |
+| `get_app_config` | League and game configuration for a user |
+| `getUserHome`, `getUserRoster` | Home dashboard and roster data |
+| `get_market`, `get_order_playerlist`, `get_order_bidlist` | Market listings, players on an order, bids on an order |
+| `get_trade_history` | Trade blotter |
+| `post_trade_order`, `post_player_trade_order`, `post_repo_order` | Create cash, player-for-player, and borrow/lend orders |
+| `post_cash_bid`, `post_player_bid`, `post_accept_players_bid` | Place and accept bids |
+| `post_order_action`, `post_cancel_order` | Accept, reject, counter or cancel orders and offers |
+| `post_automatch_engine` | Match orders and bids automatically |
+| `post_autoreturn_engine` | Return borrowed players when their term ends |
+| `generate_team_abbr`, `format_duration_label`, `enum_value_exists` | Helpers |
+
+Each file in `database/procs/` begins with a commented example call. The UUIDs and league keys in those examples are placeholders.
 
 ## Authentication flow
 
@@ -136,6 +219,7 @@ scripts/runCmd <user-id> football yahoo
 │   └── logger.js
 ├── yahoo_data/player_data.js  # roster helpers
 ├── scripts/                   # data-sync CLI
+├── database/                  # PostgreSQL schema, stored functions, triggers
 ├── start_server, stop_server, restart_server, server_status   # pm2 helpers
 └── .env.example
 ```
@@ -145,6 +229,8 @@ scripts/runCmd <user-id> football yahoo
 - The repository contains **no credentials**. Keep every secret in `.env` or in your deployment's secret store.
 - Use a strong, unique `JWT_SECRET`, and serve the API over HTTPS in production.
 - Some log statements print user and token details. Review or remove them before running in production.
+- The example IDs in `database/` are placeholders, and the seed `platform_auth_info` values (`test123`, `xxxx`) are dummies.
+- `fsr_user_auth` stores OAuth access and refresh tokens. Restrict access to the database, and consider encrypting these columns in production.
 
 ## Contributing
 
