@@ -1,0 +1,29 @@
+CREATE OR REPLACE FUNCTION trg_def_fsr_roster()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO fsr_roster_audit (
+    roster_id,
+    owner_id,
+    team_key,
+    league_key,
+    player_key,
+    is_on_market,
+    roster_info,
+    created_at,
+    updated_at
+  )
+  VALUES (
+    OLD.id,
+    OLD.owner_id,
+    OLD.team_key,
+    OLD.league_key,
+    OLD.player_key,
+    OLD.is_on_market,
+    OLD.roster_info,
+    OLD.created_at,
+    OLD.updated_at
+  );
+
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;

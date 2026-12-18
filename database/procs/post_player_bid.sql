@@ -1,0 +1,124 @@
+DROP FUNCTION  IF EXISTS  post_player_bid;
+
+--select post_player_bid('461.l.10001','00000000-0000-0000-0000-000000000103',3,ARRAY[263],16,'pvp','player');
+
+CREATE OR REPLACE FUNCTION post_player_bid (
+  in_league_key text,
+  in_user_id uuid,
+  in_order_id int,
+  in_player_list int[],
+  in_player_fsrteam_id int,
+  in_order_type text,
+  in_market_type text,
+  drop_player_list int[] default null
+)
+RETURNS JSONB AS $$
+DECLARE	
+	l_tenant_id uuid;
+	l_league_key text;
+	l_bid_id int;
+	l_player_key text;
+	l_return_obj jsonb;
+	l_isError boolean := false;
+	l_errMsg text;
+BEGIN
+
+	if ( in_user_id is null or 
+		( select not(count(*)>0) from fsr_user where user_id=in_user_id)  or
+		( select not(count(*)>0) from fsr_league_users where user_id=in_user_id) 
+	) then 
+		l_errMsg='Invalid user to send trade on Fantasy Repo';
+		l_isError=true;
+	elsif ( in_order_id is null or 
+		( select not(count(*)>0) from fsr_market where order_id=in_order_id)  or
+		( select not(count(*)>0) from fsr_market_offers where order_id=in_order_id) 
+	) then 
+		l_errMsg='Invalid order to bid on Fantasy Repo';
+		l_isError=true;
+	elsif ( in_player_fsrteam_id is null or 
+		( select not(count(*)>0) from fsr_market_offers where  order_id=in_order_id
+			and player_fsrteam_id = in_player_fsrteam_id) 
+	) then 
+		l_errMsg='Invalid Team found on order';
+		l_isError=true;
+    elsif ( in_player_list is null and not(array_length(in_player_list, 1) > 0)
+	) then 
+		l_errMsg='Player list not found ';
+		l_isError=true;
+	elsif ( not(select enum_value_exists('order_type_enum',in_order_type))
+	) then
+		l_errMsg='Invalid offer type';
+		l_isError=true;
+	elsif (  
+			(select (order_expiry<now()) from fsr_market where order_id=in_order_id) 
+	) then 
+		l_errMsg='Order expired.';
+		l_isError=true;	
+	else 
+		l_errMsg='Success';
+		l_isError=false;
+	end if;
+	
+	
+	l_tenant_id = ( select tenant_id from fsr_user where user_id=in_user_id);
+	if ( not l_isError and l_tenant_id is null ) then
+		l_errMsg='User not linked with any platform.';
+		l_isError=true;	
+	end if;
+	
+	
+	--Validate the player offer belong to user roster/team
+	if ( not l_isError and (select not(count(ft.*)>0) from fsr_roster fr		
+			inner join fsr_teams ft on ft.team_key = fr.team_key and ft.league_key = fr.league_key
+			inner join fsr_player fp on fp.player_info->>'team_key' = ft.team_key		
+			where fr.owner_id = in_user_id
+            and fr.league_key = in_league_key
+            and fp.id in ( select * FROM unnest(in_player_list)) 
+		    ) 
+	) then 
+			l_errMsg='Wrong player list.';
+			l_isError=true;	
+	end if;
+		
+	if ( not l_isError ) then 	
+			
+		INSERT INTO fsr_market_bids ( order_id , player_fsrteam_id, 
+										bidder_id,  
+										bid_status , bid_info										
+									)
+		VALUES (	in_order_id, in_player_fsrteam_id, 
+					in_user_id,'pending'::fb_status_enum,
+                    (SELECT jsonb_build_object('player_list', to_jsonb(in_player_list))) 
+                )
+		RETURNING bid_id INTO l_bid_id
+		;
+
+		if ( drop_player_list is not null and (array_length(drop_player_list, 1) > 0 ) ) then
+			UPDATE fsr_market_bids
+				SET bid_info = jsonb_set(
+				COALESCE(bid_info, '{}'),  -- handle null bid_info
+				'{drop_player_list}',
+				to_jsonb(drop_player_list),
+				true  -- create key if it doesn't exist
+				)
+				WHERE bid_id = l_bid_id;
+		end if;
+
+		l_return_obj = ( select row_to_json(x) from (
+						select 'success' as status ,
+								in_order_id as order_id,
+								l_bid_id as bid_id
+						) x );
+	else 
+		l_return_obj = ( select row_to_json(x) from (
+				select 'failed' as status,
+					   l_errMsg as error	
+				) x );
+	
+	end if;
+
+	raise notice 'l_errMsg %', l_errMsg;	
+	RETURN l_return_obj;
+	
+END;
+$$ LANGUAGE plpgsql;
