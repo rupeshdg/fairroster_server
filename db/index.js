@@ -1,8 +1,8 @@
+import 'dotenv/config';
 import pg_pkg from 'pg';
 const { Pool } = pg_pkg;
 
 const pool = new Pool({
-  //connectionString: process.env.DATABASE_URL,
   user: process.env.PGUSER,
   host: process.env.PGHOST,
   database: process.env.PGDATABASE,

@@ -1,6 +1,14 @@
-export YAHOO_CLIENT_ID=<your-yahoo-client-id>
-export YAHOO_CLIENT_SECRET=<your-yahoo-client-secret>
-node syncYahooData.js --u <user-id> -g 'football' -t 'yahoo'  
-#node syncYahooData.js --user=<user-id> --game='football' -tenant='yahoo'
-exit
+#!/bin/sh
+# Sync a user's Yahoo Fantasy data into the database.
+# Credentials are read from the .env file in the project root (see .env.example).
+#
+# Usage: scripts/runCmd <user-id> [game] [tenant]
+#   e.g. scripts/runCmd 00000000-0000-0000-0000-000000000000 football yahoo
 
+if [ -z "$1" ]; then
+  echo "Usage: $0 <user-id> [game] [tenant]" >&2
+  exit 1
+fi
+
+cd "$(dirname "$0")/.." || exit 1
+node scripts/syncYahooData.js --user "$1" --game "${2:-football}" --tenant "${3:-yahoo}"
